@@ -1,0 +1,84 @@
+import NetInfo from '@react-native-community/netinfo';
+import type { Session } from '@supabase/supabase-js';
+import { randomUUID } from 'expo-crypto';
+import { useSQLiteContext } from 'expo-sqlite';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { AppState } from 'react-native';
+import { LocalStore } from './data/localStore';
+import { PracticeSession, type PracticeSnapshot } from './practice/practiceSession';
+import { Debounced } from './sync/debounce';
+import { supabase } from './sync/supabase';
+import { SyncEngine } from './sync/syncEngine';
+
+const SYNC_AFTER_REVIEW_MS = 4000;
+
+interface KilmaContextValue {
+  store: LocalStore;
+  practice: PracticeSession;
+  session: Session | null;
+  authReady: boolean;
+  /** Bumps whenever local data changes, so screens re-read the store. */
+  dataVersion: number;
+  dataChanged: () => void;
+  requestSync: () => void;
+}
+
+const KilmaContext = createContext<KilmaContextValue | null>(null);
+
+export function KilmaProvider({ children }: { children: ReactNode }) {
+  const db = useSQLiteContext();
+  const store = useMemo(() => new LocalStore(db, randomUUID), [db]);
+  const engine = useMemo(() => new SyncEngine(store, supabase), [store]);
+  const [dataVersion, setDataVersion] = useState(0);
+  const [session, setSession] = useState<Session | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const dataChanged = useCallback(() => setDataVersion((v) => v + 1), []);
+
+  // Silent by design: no "synced" indicator. A failure just waits for the next trigger.
+  const requestSync = useCallback(() => {
+    engine.sync().then((pulled) => { if (pulled) dataChanged(); }).catch((e: unknown) => {
+      // Offline is the normal case (underground); retry happens on the next trigger, so don't raise a warning.
+      if (__DEV__) console.log('sync skipped', e);
+    });
+  }, [engine, dataChanged]);
+
+  const syncSoon = useMemo(() => new Debounced(requestSync, SYNC_AFTER_REVIEW_MS), [requestSync]);
+  const practice = useMemo(() => new PracticeSession(store, () => syncSoon.schedule()), [store, syncSoon]);
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => { setSession(data.session); setAuthReady(true); });
+    const { data } = supabase.auth.onAuthStateChange((_event, next) => setSession(next));
+    return () => data.subscription.unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    if (!session) return;
+    requestSync();
+    const app = AppState.addEventListener('change', (s) => { if (s === 'active') requestSync(); });
+    let wasOnline = true;
+    const net = NetInfo.addEventListener((s) => {
+      const online = Boolean(s.isConnected && s.isInternetReachable !== false);
+      if (online && !wasOnline) requestSync();
+      wasOnline = online;
+    });
+    return () => { app.remove(); net(); };
+  }, [session, requestSync]);
+
+  const value = useMemo(
+    () => ({ store, practice, session, authReady, dataVersion, dataChanged, requestSync }),
+    [store, practice, session, authReady, dataVersion, dataChanged, requestSync],
+  );
+  return <KilmaContext.Provider value={value}>{children}</KilmaContext.Provider>;
+}
+
+export function useKilma(): KilmaContextValue {
+  const ctx = useContext(KilmaContext);
+  if (!ctx) throw new Error('useKilma must be used inside KilmaProvider');
+  return ctx;
+}
+
+export function usePractice(): PracticeSnapshot & { session: PracticeSession } {
+  const { practice } = useKilma();
+  const snapshot = useSyncExternalStore(practice.subscribe, practice.getSnapshot);
+  return { ...snapshot, session: practice };
+}

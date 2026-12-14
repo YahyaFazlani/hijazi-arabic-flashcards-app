@@ -1,0 +1,17 @@
+{
+  "name": "kilma",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "app"
+  ],
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p packages/core --noEmit"
+  },
+  "devDependencies": {
+    "@supabase/supabase-js": "^2.120.0",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

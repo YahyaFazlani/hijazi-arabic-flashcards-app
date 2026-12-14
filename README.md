@@ -1,0 +1,94 @@
+# Kilma
+
+A Hijazi Arabic flashcard app: open it, tap **Yalla** and flip cards until the train stops. FSRS schedules cards behind the scenes. Words come in from ChatGPT through an MCP server. See the Kilma PRD and the "Hijazi flashcards, simple" design.
+
+## Why it's built this way
+
+- **One shared core (`packages/core`).** The phone and ChatGPT have to agree on exactly two things: what's due next (FSRS) and what counts as a right answer. So that logic lives in one pure TypeScript package. The Expo app and the Deno edge function both import it, and one test suite covers it.
+- **Reviews are the record; FSRS state is derived.** Every grade is an append-only review row with a UUID made where the review happened (the phone or ChatGPT). Each card's state comes from replaying its log. That makes sync a simple union of logs, so app and ChatGPT reviews never overwrite each other. The phone caches state in `card_state` only for speed.
+- **The phone is offline-first.** The app reads only from SQLite. A review is saved locally, with its new state, before the next card shows. Sync runs quietly on launch, when the app returns to the foreground, when the network reconnects, and a few seconds after a review. The app never shows that it's syncing.
+- **The MCP server is a Supabase Edge Function.** It sits on the same platform as the database, so there's nothing extra to host. For now ChatGPT authenticates with a long secret in the URL path. The server checks it in constant time and acts as the single owner using the service role. OAuth can come later.
+
+```
+packages/core/            FSRS replay, practice queue, offline answer check (Vitest)
+supabase/migrations/      tables + RLS (reviews are insert-only)
+supabase/functions/mcp/   index.ts (HTTP + token) → server.ts (tools) → service.ts (use-cases) → supabase_repository.ts
+app/src/data/             SQLite schema + LocalStore
+app/src/sync/             Supabase client + SyncEngine
+app/src/practice/         PracticeSession (endless FSRS-ordered queue)
+app/src/app/              screens: Home, Practice, Type or say it, Your words, Add a word, Sign in
+scripts/seed-dev.mts       local-only test user + the design's sample cards
+```
+
+## Local development
+
+Prerequisites: Node 24, Docker, Deno, Xcode, the Supabase CLI (`brew install supabase/tap/supabase`).
+
+```bash
+npm install
+```
+
+```bash
+supabase start
+```
+
+```bash
+cp .env.example .env.local   # fill SUPABASE_SERVICE_ROLE_KEY from `supabase status`
+node --env-file=.env.local scripts/seed-dev.mts
+```
+
+```bash
+cp supabase/functions/.env.example supabase/functions/.env   # token from `openssl rand -hex 32`, owner id from the seed output
+supabase functions serve --no-verify-jwt mcp
+```
+
+```bash
+cd app && cp .env.example .env   # fill the publishable key from `supabase status`
+LANG=en_US.UTF-8 npx expo run:ios
+```
+
+Sign in with the dev account from `.env.example`. Speech needs a development build (not Expo Go), and on-device recognition may not work in the simulator.
+
+### Tests
+
+```bash
+npx vitest run packages/core
+```
+
+```bash
+cd supabase/functions/mcp && deno test --allow-env --allow-read service_test.ts
+```
+
+```bash
+cd app && npx tsc --noEmit && npx expo lint
+```
+
+## Production
+
+1. Create the Supabase project, then link it and push the schema:
+   ```bash
+   supabase link --project-ref <ref>
+   ```
+   ```bash
+   supabase db push
+   ```
+2. Create your account in the dashboard under Auth → Users → Add user, with your own email and password. Copy its user id.
+3. Set the function secrets and deploy:
+   ```bash
+   supabase secrets set MCP_SECRET_TOKEN=$(openssl rand -hex 32) KILMA_OWNER_USER_ID=<your user id>
+   ```
+   ```bash
+   supabase functions deploy --no-verify-jwt mcp
+   ```
+4. Put the project URL and publishable key in `app/.env` and build the app.
+
+## Connect ChatGPT
+
+1. In ChatGPT, open Settings → Apps & Connectors → Advanced and turn on Developer mode.
+2. Create a connector:
+   - Name: **Kilma**.
+   - URL: `https://<ref>.supabase.co/functions/v1/mcp/<MCP_SECRET_TOKEN>`.
+   - Authentication: **No authentication**. The token in the URL is the secret, so treat the URL like a password.
+3. Try "Add these 5 words to my Food and ordering deck: …" or "Which Kilma words do I keep forgetting? Quiz me and log the results."
+
+Tools: `add_words`, `list_words`, `get_progress`, `log_reviews`.
