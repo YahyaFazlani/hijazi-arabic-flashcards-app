@@ -17,7 +17,8 @@
       },
       "infoPlist": {
         "NSSpeechRecognitionUsageDescription": "Kilma checks the meaning you say on your phone, offline.",
-        "NSMicrophoneUsageDescription": "Kilma listens when you tap the mic so you can say a card's meaning."
+        "NSMicrophoneUsageDescription": "Kilma listens when you tap the mic so you can say a card's meaning.",
+        "NSPhotoLibraryUsageDescription": "Kilma doesn't use your photos. This is required by a system library the app includes."
       }
     },
     "android": {
