@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { arabicKey, checkAnswer } from '../src/answer.ts';
+import { acceptedAnswersFor, arabicKey, checkArabicAnswer, checkAnswer } from '../src/answer.ts';
 
 describe('checkAnswer', () => {
   const embarrassed = ['I got embarrassed', 'embarrassed'];
@@ -32,5 +32,28 @@ describe('arabicKey', () => {
   it('ignores diacritics, tatweel and extra spaces', () => {
     expect(arabicKey('مَالِي  خُلق')).toBe(arabicKey('مالي خلق'));
     expect(arabicKey('يـلا')).toBe('يلا');
+  });
+});
+
+describe('acceptedAnswersFor', () => {
+  it('puts english first and drops blanks and repeats', () => {
+    expect(acceptedAnswersFor(' hungry ', ['starving', 'hungry', ' '])).toEqual(['hungry', 'starving']);
+  });
+});
+
+describe('checkArabicAnswer', () => {
+  it('accepts the Arabic without diacritics, or the transliteration without accents', () => {
+    expect(checkArabicAnswer('جوعان', 'جُوعان', 'jūʿān')).toBe(true);
+    expect(checkArabicAnswer('مالي  خلق', 'مالي خلق')).toBe(true);
+    expect(checkArabicAnswer('juan', 'جوعان', 'jūʿān')).toBe(true);
+    expect(checkArabicAnswer('شبعان', 'جوعان', 'jūʿān')).toBe(false);
+    expect(checkArabicAnswer('hungry', 'جوعان', 'jūʿān')).toBe(false);
+    expect(checkArabicAnswer('', 'جوعان', '')).toBe(false);
+  });
+  it('accepts letters people often type plainly: hamza seats, alif maqsura, ta marbuta', () => {
+    expect(checkArabicAnswer('اتوقع', 'أَتوقع', 'atwagga‘')).toBe(true);
+    expect(checkArabicAnswer('على', 'علي')).toBe(true);
+    expect(checkArabicAnswer('حلوه', 'حلوة')).toBe(true);
+    expect(checkArabicAnswer('توقع', 'أتوقع')).toBe(false);
   });
 });

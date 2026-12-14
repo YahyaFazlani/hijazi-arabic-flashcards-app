@@ -1,32 +1,47 @@
-import type { Card, CardState } from './types.ts';
+import { itemKey } from './scheduling.ts';
+import type { Card, CardState, Direction, PracticeMode, StudyItem } from './types.ts';
 
-/** How many due cards to show before mixing in one new card. */
+/** How many due items to show before mixing in one new item. */
 const DUE_PER_NEW = 4;
 
+/** An item needs practice when it's new (never reviewed in that direction) or its due time has passed. */
+export function isDue(state: CardState | undefined, now: Date): boolean {
+  const due = state?.due ?? null;
+  return due === null || due <= now.toISOString();
+}
+
+/** The directions a practice mode asks. */
+export const directionsFor = (mode: PracticeMode): Direction[] => (mode === 'mixed' ? ['ar_en', 'en_ar'] : [mode]);
+
+/** Every word in every direction the mode asks. */
+export function studyItems(cards: readonly Card[], mode: PracticeMode): StudyItem[] {
+  const directions = directionsFor(mode);
+  return cards.flatMap((card) => directions.map((direction) => ({ card, direction })));
+}
+
 /**
- * Orders cards for a practice session. Never returns an empty list while cards exist:
- * due cards (most overdue first) with new cards mixed in, then the rest of the new cards,
- * then not-yet-due cards closest to due.
+ * Orders items for a practice session. Never returns an empty list while items exist:
+ * due items (most overdue first) with new ones mixed in, then the rest of the new ones,
+ * then not-yet-due items closest to due. `states` is keyed by itemKey(cardId, direction).
  */
 export function buildQueue(
-  cards: readonly Card[],
+  items: readonly StudyItem[],
   states: ReadonlyMap<string, CardState>,
   now: Date,
-  deckId?: string,
-): Card[] {
-  const pool = deckId ? cards.filter((c) => c.deckId === deckId) : [...cards];
+): StudyItem[] {
   const nowIso = now.toISOString();
-  const dueOf = (c: Card): string | null => states.get(c.id)?.due ?? null;
+  const dueOf = (i: StudyItem): string | null => states.get(itemKey(i.card.id, i.direction))?.due ?? null;
 
-  const fresh = pool.filter((c) => dueOf(c) === null).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  const seen = pool.filter((c) => dueOf(c) !== null).sort((a, b) => dueOf(a)!.localeCompare(dueOf(b)!));
-  const due = seen.filter((c) => dueOf(c)! <= nowIso);
-  const later = seen.filter((c) => dueOf(c)! > nowIso);
+  const fresh = items.filter((i) => dueOf(i) === null)
+    .sort((a, b) => a.card.createdAt.localeCompare(b.card.createdAt) || a.direction.localeCompare(b.direction));
+  const seen = items.filter((i) => dueOf(i) !== null).sort((a, b) => dueOf(a)!.localeCompare(dueOf(b)!));
+  const due = seen.filter((i) => dueOf(i)! <= nowIso);
+  const later = seen.filter((i) => dueOf(i)! > nowIso);
 
-  const mixed: Card[] = [];
+  const mixed: StudyItem[] = [];
   let n = 0;
-  for (const card of due) {
-    mixed.push(card);
+  for (const item of due) {
+    mixed.push(item);
     if (++n % DUE_PER_NEW === 0 && fresh.length > 0) mixed.push(fresh.shift()!);
   }
   return [...mixed, ...fresh, ...later];

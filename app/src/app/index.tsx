@@ -1,16 +1,20 @@
-import type { Deck } from '@kilma/core';
 import { Link, router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useKilma } from '../KilmaProvider';
+import type { DeckSummary } from '../data/localStore';
+import { useKilma, usePractice } from '../KilmaProvider';
 import { Arabic, Icon, Screen, styles as ui } from '../ui/components';
+import { plural } from '../ui/format';
 import { colors, fonts, radii } from '../ui/theme';
 
 export default function Home() {
   const { store, dataVersion } = useKilma();
-  const [decks, setDecks] = useState<Deck[]>([]);
+  // Due counts follow the direction chosen on the practice screen.
+  const { mode } = usePractice();
+  const [decks, setDecks] = useState<DeckSummary[]>([]);
 
-  useEffect(() => { store.decks().then(setDecks); }, [store, dataVersion]);
+  useEffect(() => { store.deckSummaries(mode).then(setDecks); }, [store, dataVersion, mode]);
+  const totalDue = decks.reduce((n, d) => n + d.due, 0);
 
   return (
     <Screen>
@@ -21,11 +25,18 @@ export default function Home() {
           </View>
           <Text style={s.brandName}>Kilma</Text>
         </View>
-        <Link href="/words" asChild>
-          <Pressable accessibilityLabel="Your words" hitSlop={8} style={s.menu}>
-            <Icon name="line.3.horizontal" size={20} />
-          </Pressable>
-        </Link>
+        <View style={s.headerActions}>
+          <Link href="/words" asChild>
+            <Pressable accessibilityLabel="Your words" hitSlop={8} style={s.menu}>
+              <Icon name="line.3.horizontal" size={20} />
+            </Pressable>
+          </Link>
+          <Link href="/settings" asChild>
+            <Pressable accessibilityLabel="Settings" hitSlop={8} style={s.menu}>
+              <Icon name="gearshape" size={20} />
+            </Pressable>
+          </Link>
+        </View>
       </View>
 
       <Pressable
@@ -38,7 +49,9 @@ export default function Home() {
         <View style={s.yallaFoot}>
           <View style={{ gap: 4 }}>
             <Text style={s.yallaTitle}>Practice all</Text>
-            <Text style={s.yallaSub}>Due cards from every deck</Text>
+            <Text style={s.yallaSub}>
+              {decks.length === 0 ? 'Due cards from every deck' : totalDue > 0 ? `${totalDue} due from every deck` : 'All caught up. Keep going anyway'}
+            </Text>
           </View>
           <Icon name="arrow.right" size={26} color={colors.onAccent} />
         </View>
@@ -49,16 +62,30 @@ export default function Home() {
         {decks.length === 0 ? (
           <Text style={s.empty}>No decks yet. Ask ChatGPT to add words to Kilma, or add one from Your words.</Text>
         ) : (
-          decks.map((deck) => (
-            <Pressable
-              key={deck.id}
-              accessibilityRole="button"
-              onPress={() => router.push({ pathname: '/practice', params: { deckId: deck.id, deckName: deck.name } })}
-              style={({ pressed }) => [s.deckRow, pressed && { opacity: 0.7 }]}
-            >
-              <Text style={s.deckName}>{deck.name}</Text>
-              <Text style={s.chevron}>›</Text>
-            </Pressable>
+          decks.map(({ deck, words, due }) => (
+            <View key={deck.id} style={s.deckRow}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Practise ${deck.name}, ${plural(words, 'word')}, ${due} due`}
+                onPress={() => router.push({ pathname: '/practice', params: { deckId: deck.id, deckName: deck.name } })}
+                style={({ pressed }) => [s.deckMain, pressed && { opacity: 0.7 }]}
+              >
+                <Text style={s.deckName} numberOfLines={1}>{deck.name}</Text>
+                <Text style={s.deckMeta}>
+                  {plural(words, 'word')}
+                  {due > 0 ? <Text style={{ color: colors.accent }}> · {due} due</Text> : null}
+                </Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Edit ${deck.name}`}
+                hitSlop={8}
+                onPress={() => router.push({ pathname: '/deck/[id]', params: { id: deck.id } })}
+                style={s.deckMore}
+              >
+                <Icon name="ellipsis" size={18} color={colors.textMuted} />
+              </Pressable>
+            </View>
           ))
         )}
       </ScrollView>
@@ -71,13 +98,16 @@ const s = StyleSheet.create({
   brand: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   logo: { width: 34, height: 34, borderRadius: radii.tile, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' },
   brandName: { color: colors.text, fontFamily: fonts.semibold, fontSize: 20, letterSpacing: -0.2 },
+  headerActions: { flexDirection: 'row' },
   menu: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   yalla: { marginTop: 24, height: 220, borderRadius: radii.card, backgroundColor: colors.accent, padding: 24, justifyContent: 'space-between' },
   yallaFoot: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' },
   yallaTitle: { color: colors.onAccent, fontFamily: fonts.semibold, fontSize: 24 },
   yallaSub: { color: colors.onAccentMuted, fontFamily: fonts.regular, fontSize: 14 },
-  deckRow: { height: 60, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: 1, borderBottomColor: colors.border },
+  deckRow: { height: 68, flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1, borderBottomColor: colors.border },
+  deckMain: { flex: 1, height: '100%', justifyContent: 'center', gap: 3 },
   deckName: { color: colors.text, fontFamily: fonts.regular, fontSize: 17 },
-  chevron: { color: colors.textFaint, fontSize: 17 },
+  deckMeta: { color: colors.textFaint, fontFamily: fonts.regular, fontSize: 13 },
+  deckMore: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   empty: { color: colors.textMuted, fontFamily: fonts.regular, fontSize: 15, lineHeight: 22, marginTop: 12 },
 });

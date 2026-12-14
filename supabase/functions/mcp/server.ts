@@ -1,10 +1,20 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import type { KilmaService } from './service.ts';
+import { KilmaError, type KilmaService } from './service.ts';
 
 const json = (value: unknown) => ({
   content: [{ type: 'text' as const, text: JSON.stringify(value, null, 2) }],
 });
+
+/** Runs a use-case; a KilmaError becomes a tool error ChatGPT can read and act on. Anything else stays a server error. */
+async function run(useCase: () => Promise<unknown>) {
+  try {
+    return json(await useCase());
+  } catch (e) {
+    if (e instanceof KilmaError) return { content: [{ type: 'text' as const, text: e.message }], isError: true };
+    throw e;
+  }
+}
 
 const word = z.object({
   arabic: z.string().min(1).describe('The Hijazi word or phrase in Arabic script, as it is said in Hijazi (e.g. مالي خلق).'),
@@ -17,9 +27,9 @@ const word = z.object({
   ),
 });
 
-/** Registers Kilma's four tools. A new server per request keeps the function stateless. */
+/** Registers Kilma's tools. A new server per request keeps the function stateless. */
 export function createMcpServer(service: KilmaService): McpServer {
-  const server = new McpServer({ name: 'kilma', version: '0.1.0' });
+  const server = new McpServer({ name: 'kilma', version: '0.2.0' });
 
   server.registerTool('add_words', {
     title: 'Add Hijazi words to Kilma',
@@ -28,40 +38,100 @@ export function createMcpServer(service: KilmaService): McpServer {
       'or after asking the user first when you notice a word they did not know. Call list_words first to avoid duplicates; ' +
       'duplicates are skipped anyway. Always fill acceptedAnswers with a few short alternative English meanings.',
     inputSchema: { deck: z.string().min(1).describe('Deck name, e.g. "Food and ordering".'), words: z.array(word).min(1).max(200) },
-  }, async ({ deck, words }) => json(await service.addWords(deck, words)));
+  }, async ({ deck, words }) => run(() => service.addWords(deck, words)));
 
   server.registerTool('list_words', {
     title: 'List words in Kilma',
-    description: 'Lists cards already in Kilma, newest first, with their deck and date added. Use it to avoid adding duplicates.',
+    description: 'Lists cards already in Kilma, newest first: id, deck, Arabic, transliteration, English, example sentence, accepted answers ' +
+      'and date added. Use it to avoid adding duplicates and to find card ids for update_word, delete_words and log_reviews.',
     inputSchema: {
       deck: z.string().optional().describe('Only this deck.'),
       search: z.string().optional().describe('Match Arabic, transliteration or English.'),
     },
     annotations: { readOnlyHint: true },
-  }, async ({ deck, search }) => json(await service.listWords(deck, search)));
+  }, async ({ deck, search }) => run(() => service.listWords(deck, search)));
+
+  server.registerTool('list_decks', {
+    title: 'List Kilma decks',
+    description: 'Lists the decks with how many words each has and how many are due to practise now (new or due for review), ' +
+      'separately for Arabic → English and English → Arabic.',
+    inputSchema: {},
+    annotations: { readOnlyHint: true },
+  }, () => run(() => service.listDecks()));
+
+  server.registerTool('update_word', {
+    title: 'Edit a word in Kilma',
+    description:
+      'Changes a card: fix the Arabic, transliteration, meaning or example, replace its accepted answers, or move it to ' +
+      'another deck (created if needed). Only the fields you pass change. Review history is kept. Get the id from list_words.',
+    inputSchema: {
+      cardId: z.string().uuid(),
+      arabic: word.shape.arabic.optional(),
+      translit: word.shape.translit,
+      english: word.shape.english.optional(),
+      exampleAr: word.shape.exampleAr,
+      exampleEn: word.shape.exampleEn,
+      acceptedAnswers: word.shape.acceptedAnswers.describe(
+        'Replaces the other accepted English answers. The main meaning is always accepted.',
+      ),
+      deck: z.string().min(1).optional().describe('Move the word to this deck.'),
+    },
+  }, (input) => run(() => service.updateWord(input)));
+
+  server.registerTool('delete_words', {
+    title: 'Delete words from Kilma',
+    description:
+      'Permanently deletes cards and their review history from Kilma, on the phone too. Only use it when the user asks ' +
+      'to remove words. Get ids from list_words.',
+    inputSchema: { cardIds: z.array(z.string().uuid()).min(1).max(200) },
+    annotations: { destructiveHint: true },
+  }, ({ cardIds }) => run(() => service.deleteWords(cardIds)));
+
+  server.registerTool('rename_deck', {
+    title: 'Rename a Kilma deck',
+    description: 'Renames a deck. Its words and progress stay as they are.',
+    inputSchema: {
+      from: z.string().min(1).describe('Current deck name.'),
+      to: z.string().min(1).describe('New deck name.'),
+    },
+    annotations: { idempotentHint: true },
+  }, ({ from, to }) => run(() => service.renameDeck(from, to)));
+
+  server.registerTool('delete_deck', {
+    title: 'Delete a Kilma deck',
+    description:
+      'Permanently deletes a deck with all its words and their review history, on the phone too. Only use it when the ' +
+      'user asks for it. To keep the words, move them with update_word first.',
+    inputSchema: { deck: z.string().min(1).describe('Deck name.') },
+    annotations: { destructiveHint: true },
+  }, ({ deck }) => run(() => service.deleteDeck(deck)));
 
   server.registerTool('get_progress', {
     title: 'Get Kilma review progress',
     description:
-      'Returns the FSRS memory state of each card: due date, stability, difficulty, reps, lapses and last review. ' +
+      'Returns the FSRS memory state of each card in both directions: arabicToEnglish (recognising the Arabic) and ' +
+      'englishToArabic (producing the Arabic), each with due date, stability, difficulty, reps, lapses and last review. ' +
       'High lapses or low stability means a weak word. Use it to find words to quiz the user on or to build sentences around.',
     inputSchema: { deck: z.string().optional().describe('Only this deck.') },
     annotations: { readOnlyHint: true },
-  }, async ({ deck }) => json(await service.getProgress(deck)));
+  }, async ({ deck }) => run(() => service.getProgress(deck)));
 
   server.registerTool('log_reviews', {
     title: 'Log quiz results to Kilma',
     description:
       'Records how the user did when you quizzed them on Kilma cards in chat, so those cards reschedule in the app. ' +
-      'Use "got_it" if they knew the meaning and "forgot" if not. Use card ids from list_words or get_progress.',
+      'Use "got_it" if they knew it and "forgot" if not. Set direction to "en_ar" when you gave the English and they ' +
+      'had to say the Hijazi Arabic; the default "ar_en" is for giving the Arabic and asking the meaning. ' +
+      'Use card ids from list_words or get_progress.',
     inputSchema: {
       reviews: z.array(z.object({
         cardId: z.string().uuid(),
         grade: z.enum(['forgot', 'got_it']),
         reviewedAt: z.string().datetime().optional().describe('ISO time; defaults to now.'),
+        direction: z.enum(['ar_en', 'en_ar']).optional().describe('Which way you quizzed. Defaults to ar_en.'),
       })).min(1).max(200),
     },
-  }, async ({ reviews }) => json(await service.logReviews(reviews)));
+  }, async ({ reviews }) => run(() => service.logReviews(reviews)));
 
   return server;
 }

@@ -59,3 +59,37 @@ export function arabicKey(arabic: string): string {
     .replace(/\s+/g, ' ')
     .trim();
 }
+
+/** Answers that count as right for a card: the English meaning first, then extras, trimmed, without blanks or repeats. */
+export function acceptedAnswersFor(english: string, extra: readonly string[] = []): string[] {
+  return [...new Set([english.trim(), ...extra.map((a) => a.trim())].filter(Boolean))];
+}
+
+/** Latin transliteration compared without accents or apostrophes: "jūʿān" and "juan" match. */
+const plainLatin = (text: string): string =>
+  normalize(text.normalize('NFD').replace(/\p{M}/gu, '').replace(/[ʿʾ'‘’`]/g, '')).replace(/\s+/g, '');
+
+/**
+ * Arabic for comparing a typed answer: no diacritics or spaces, and the letters phone keyboards and
+ * casual spelling swap freely folded together (أ إ آ ٱ → ا, ى → ي, ة → ه, ؤ → و, ئ → ي).
+ * Looser than arabicKey on purpose: that one decides whether two words are the same entry.
+ */
+const plainArabic = (text: string): string =>
+  arabicKey(text)
+    .replace(/\s+/g, '')
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/ة/g, 'ه')
+    .replace(/ؤ/g, 'و')
+    .replace(/ئ/g, 'ي');
+
+/**
+ * Offline check for English → Arabic: right if the Arabic matches (ignoring diacritics, spacing and
+ * common letter variants) or, for people typing on a Latin keyboard, the transliteration matches.
+ */
+export function checkArabicAnswer(input: string, arabic: string, translit = ''): boolean {
+  const typed = plainArabic(input);
+  if (typed !== '' && typed === plainArabic(arabic)) return true;
+  const latin = plainLatin(input);
+  return latin !== '' && translit !== '' && latin === plainLatin(translit);
+}

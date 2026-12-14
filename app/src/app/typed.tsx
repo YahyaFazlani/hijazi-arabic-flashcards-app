@@ -1,10 +1,11 @@
-import { checkAnswer, type Card } from '@kilma/core';
+import { checkAnswer, checkArabicAnswer, type StudyItem } from '@kilma/core';
 import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from 'expo-speech-recognition';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { usePractice } from '../KilmaProvider';
-import { Arabic, BackLink, Icon, PrimaryButton, Screen, TopBar } from '../ui/components';
+import { BackLink, Icon, PrimaryButton, Screen, TopBar } from '../ui/components';
+import { Flashcard } from '../ui/Flashcard';
 import { colors, fonts, radii } from '../ui/theme';
 
 type Result = { correct: boolean } | null;
@@ -19,21 +20,30 @@ async function startRecognition(): Promise<string | null> {
   return null;
 }
 
-/** Type or say the English meaning before flipping. Graded offline: right = Got it, wrong = Forgot. */
+/**
+ * Answer before flipping: type or say the English meaning, or type the Hijazi word (Arabic script or
+ * transliteration) when asked English → Arabic. Graded offline: right = Got it, wrong = Forgot.
+ */
 export default function Typed() {
   const { mode } = useLocalSearchParams<{ mode?: 'type' | 'say' }>();
-  const { card: current, session } = usePractice();
+  const { item: current, session } = usePractice();
   // Freeze the card: grading advances the session, but this screen keeps showing what was asked.
-  const [card] = useState<Card | null>(current);
+  const [item] = useState<StudyItem | null>(current);
+  const card = item?.card ?? null;
+  // On-device speech is only set up for English, so saying it is offered for English answers only.
+  const answerInArabic = item?.direction === 'en_ar';
   const [answer, setAnswer] = useState('');
   const [result, setResult] = useState<Result>(null);
   const [listening, setListening] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(() =>
-    mode === 'say' && !ExpoSpeechRecognitionModule.supportsOnDeviceRecognition() ? OFFLINE_UNSUPPORTED : null);
+    mode === 'say' && !answerInArabic && !ExpoSpeechRecognitionModule.supportsOnDeviceRecognition() ? OFFLINE_UNSUPPORTED : null);
 
   const check = (text: string) => {
     if (!card || result || !text.trim()) return;
-    setResult({ correct: checkAnswer(text, card.acceptedAnswers.length ? card.acceptedAnswers : [card.english]) });
+    const correct = answerInArabic
+      ? checkArabicAnswer(text, card.arabic, card.translit)
+      : checkAnswer(text, card.acceptedAnswers.length ? card.acceptedAnswers : [card.english]);
+    setResult({ correct });
   };
 
   useSpeechRecognitionEvent('start', () => setListening(true));
@@ -58,7 +68,7 @@ export default function Typed() {
   };
 
   useEffect(() => {
-    if (mode === 'say' && ExpoSpeechRecognitionModule.supportsOnDeviceRecognition()) {
+    if (mode === 'say' && !answerInArabic && ExpoSpeechRecognitionModule.supportsOnDeviceRecognition()) {
       startRecognition().then((err) => { if (err) setVoiceError(err); });
     }
     return () => ExpoSpeechRecognitionModule.abort();
@@ -80,15 +90,14 @@ export default function Typed() {
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
         <TopBar left={<BackLink label="Cards" onPress={() => router.back()} />} />
 
-        <View style={s.card}>
-          <Arabic size={card.arabic.length > 10 ? 44 : 56} style={{ textAlign: 'center' }}>{card.arabic}</Arabic>
-          {card.translit ? <Text style={s.translit}>{card.translit}</Text> : null}
+        <View style={s.cardArea}>
+          <Flashcard key={card.id} card={card} direction={item?.direction} flipped={result !== null} compactBack />
         </View>
 
-        <Text style={s.label} nativeID="answerLabel">What does it mean?</Text>
+        <Text style={s.label} nativeID="answerLabel">{answerInArabic ? 'How do you say it?' : 'What does it mean?'}</Text>
         <View style={s.row}>
           <TextInput
-            autoFocus={mode !== 'say'}
+            autoFocus={mode !== 'say' || answerInArabic}
             accessibilityLabelledBy="answerLabel"
             style={[s.input, result === null && answer ? { borderColor: colors.accent } : null]}
             value={answer}
@@ -98,10 +107,10 @@ export default function Typed() {
             returnKeyType="done"
             autoCapitalize="none"
             autoCorrect={false}
-            placeholder={listening ? 'Listening…' : 'In English'}
+            placeholder={listening ? 'Listening…' : answerInArabic ? 'In Arabic or transliteration' : 'In English'}
             placeholderTextColor={colors.textFaint}
           />
-          <Pressable
+          {answerInArabic ? null : <Pressable
             accessibilityRole="button"
             accessibilityLabel={listening ? 'Stop listening' : 'Say it instead'}
             onPress={onMicPress}
@@ -109,28 +118,23 @@ export default function Typed() {
             style={[s.mic, listening && { borderColor: colors.accent, backgroundColor: colors.successBg }]}
           >
             <Icon name={listening ? 'waveform' : 'mic'} size={20} color={listening ? colors.accent : colors.text} />
-          </Pressable>
+          </Pressable>}
         </View>
         {voiceError ? <Text style={s.voiceError}>{voiceError}</Text> : null}
 
         {result ? (
           <View style={[s.result, !result.correct && { backgroundColor: colors.errorBg }]}>
             <Icon name={result.correct ? 'checkmark' : 'xmark'} size={20} color={result.correct ? colors.accent : colors.errorText} />
-            <View style={{ flex: 1, gap: 6 }}>
-              <Text style={[s.resultTitle, !result.correct && { color: colors.errorText }]}>
-                {result.correct ? 'Got it' : 'Not quite'}
-              </Text>
-              <Text style={s.resultEnglish}>{card.english}</Text>
-              {card.exampleAr ? <Arabic size={18} color={colors.textArabicSoft}>{card.exampleAr}</Arabic> : null}
-            </View>
+            <Text style={[s.resultTitle, !result.correct && { color: colors.errorText }]}>
+              {result.correct ? 'Got it' : 'Not quite. The answer is on the card.'}
+            </Text>
           </View>
         ) : null}
 
-        <View style={{ flex: 1 }} />
         {result ? (
           <PrimaryButton label="Next card" onPress={next} />
         ) : (
-          <PrimaryButton label="Check" onPress={() => check(answer)} disabled={!answer.trim()} />
+          <PrimaryButton label="Check" onPress={() => check(answer)} disabled={!answer.trim()} style={{ marginTop: 14 }} />
         )}
       </KeyboardAvoidingView>
     </Screen>
@@ -138,12 +142,8 @@ export default function Typed() {
 }
 
 const s = StyleSheet.create({
-  card: {
-    marginTop: 20, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, borderRadius: radii.card,
-    alignItems: 'center', gap: 10, paddingVertical: 40, paddingHorizontal: 24,
-  },
-  translit: { color: colors.textMuted, fontFamily: fonts.regular, fontSize: 15 },
-  label: { marginTop: 24, color: colors.textFaint, fontFamily: fonts.regular, fontSize: 13 },
+  cardArea: { flex: 1, marginTop: 12 },
+  label: { marginTop: 20, color: colors.textFaint, fontFamily: fonts.regular, fontSize: 13 },
   row: { marginTop: 8, flexDirection: 'row', gap: 10 },
   input: {
     flex: 1, height: 56, borderRadius: radii.field, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface,
@@ -151,7 +151,6 @@ const s = StyleSheet.create({
   },
   mic: { width: 56, height: 56, borderRadius: radii.field, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
   voiceError: { marginTop: 8, color: colors.textMuted, fontFamily: fonts.regular, fontSize: 13 },
-  result: { marginTop: 20, borderRadius: 20, backgroundColor: colors.successBg, paddingVertical: 18, paddingHorizontal: 20, flexDirection: 'row', gap: 14, alignItems: 'flex-start' },
+  result: { marginTop: 14, marginBottom: 14, borderRadius: 16, backgroundColor: colors.successBg, paddingVertical: 14, paddingHorizontal: 18, flexDirection: 'row', gap: 12, alignItems: 'center' },
   resultTitle: { color: colors.successText, fontFamily: fonts.semibold, fontSize: 17 },
-  resultEnglish: { color: colors.text, fontFamily: fonts.regular, fontSize: 15 },
 });

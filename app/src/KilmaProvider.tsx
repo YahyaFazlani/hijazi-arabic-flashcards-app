@@ -21,6 +21,10 @@ interface KilmaContextValue {
   dataVersion: number;
   dataChanged: () => void;
   requestSync: () => void;
+  /** Syncs now and resolves once done; false if it couldn't reach the server. */
+  syncNow: () => Promise<boolean>;
+  /** Signs out and clears this phone's copy of the words. */
+  signOut: () => Promise<void>;
 }
 
 const KilmaContext = createContext<KilmaContextValue | null>(null);
@@ -32,6 +36,8 @@ export function KilmaProvider({ children }: { children: ReactNode }) {
   const [dataVersion, setDataVersion] = useState(0);
   const [session, setSession] = useState<Session | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  // Local data is ready once any one-off upgrade work is done; sync waits for it so they never write at once.
+  const [localReady, setLocalReady] = useState(false);
   const dataChanged = useCallback(() => setDataVersion((v) => v + 1), []);
 
   // Silent by design: no "synced" indicator. A failure just waits for the next trigger.
@@ -42,8 +48,31 @@ export function KilmaProvider({ children }: { children: ReactNode }) {
     });
   }, [engine, dataChanged]);
 
+  const syncNow = useCallback(async () => {
+    try {
+      if (await engine.sync()) dataChanged();
+      return true;
+    } catch {
+      return false;
+    }
+  }, [engine, dataChanged]);
+
+  const signOut = useCallback(async () => {
+    await store.wipe();
+    await supabase.auth.signOut({ scope: 'local' });
+    dataChanged();
+  }, [store, dataChanged]);
+
   const syncSoon = useMemo(() => new Debounced(requestSync, SYNC_AFTER_REVIEW_MS), [requestSync]);
   const practice = useMemo(() => new PracticeSession(store, () => syncSoon.schedule()), [store, syncSoon]);
+
+  // One-off after an upgrade that cleared cached schedules, then the remembered practice direction.
+  useEffect(() => {
+    store.refreshStaleStates()
+      .then(() => practice.loadMode())
+      .catch((e: unknown) => console.warn('Couldn’t prepare local data', e))
+      .finally(() => { setLocalReady(true); dataChanged(); });
+  }, [store, practice, dataChanged]);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => { setSession(data.session); setAuthReady(true); });
@@ -52,7 +81,7 @@ export function KilmaProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!session) return;
+    if (!session || !localReady) return;
     requestSync();
     const app = AppState.addEventListener('change', (s) => { if (s === 'active') requestSync(); });
     let wasOnline = true;
@@ -62,11 +91,11 @@ export function KilmaProvider({ children }: { children: ReactNode }) {
       wasOnline = online;
     });
     return () => { app.remove(); net(); };
-  }, [session, requestSync]);
+  }, [session, localReady, requestSync]);
 
   const value = useMemo(
-    () => ({ store, practice, session, authReady, dataVersion, dataChanged, requestSync }),
-    [store, practice, session, authReady, dataVersion, dataChanged, requestSync],
+    () => ({ store, practice, session, authReady, dataVersion, dataChanged, requestSync, syncNow, signOut }),
+    [store, practice, session, authReady, dataVersion, dataChanged, requestSync, syncNow, signOut],
   );
   return <KilmaContext.Provider value={value}>{children}</KilmaContext.Provider>;
 }

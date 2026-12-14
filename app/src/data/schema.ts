@@ -48,6 +48,33 @@ const MIGRATIONS: string[] = [
   );
   CREATE TABLE meta (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);
   `,
+  // Deletes made on the phone wait here until sync removes them on the server too.
+  `
+  CREATE TABLE pending_deletes (
+    table_name TEXT NOT NULL,
+    row_id TEXT NOT NULL,
+    PRIMARY KEY (table_name, row_id)
+  );
+  `,
+  // Each word is practised both ways with its own schedule. Old reviews were all Arabic → English.
+  // card_state is a cache of replayed reviews, so it is rebuilt empty and refilled by LocalStore.refreshStaleStates().
+  `
+  ALTER TABLE reviews ADD COLUMN direction TEXT NOT NULL DEFAULT 'ar_en';
+  DROP TABLE card_state;
+  CREATE TABLE card_state (
+    card_id TEXT NOT NULL,
+    direction TEXT NOT NULL,
+    due TEXT,
+    stability REAL NOT NULL,
+    stability_fast REAL NOT NULL,
+    difficulty REAL NOT NULL,
+    reps INTEGER NOT NULL,
+    lapses INTEGER NOT NULL,
+    last_review TEXT,
+    PRIMARY KEY (card_id, direction)
+  );
+  INSERT OR REPLACE INTO meta (key, value) VALUES ('states_stale', '1');
+  `,
 ];
 
 export async function migrate(db: SQLiteDatabase): Promise<void> {

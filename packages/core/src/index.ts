@@ -1,4 +1,4 @@
-export type { Card, CardState, Deck, Grade, Review, Source } from './types.ts';
-export { emptyState, getScheduler, replay, replayAll } from './scheduling.ts';
-export { buildQueue } from './queue.ts';
-export { arabicKey, checkAnswer, normalize } from './answer.ts';
+export type { Card, CardState, Deck, Direction, Grade, PracticeMode, Review, Source, StudyItem } from './types.ts';
+export { emptyState, getScheduler, itemKey, replay, replayAll } from './scheduling.ts';
+export { buildQueue, directionsFor, isDue, studyItems } from './queue.ts';
+export { acceptedAnswersFor, arabicKey, checkAnswer, checkArabicAnswer, normalize } from './answer.ts';

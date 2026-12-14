@@ -5,7 +5,9 @@ A Hijazi Arabic flashcard app: open it, tap **Yalla** and flip cards until the t
 ## Why it's built this way
 
 - **One shared core (`packages/core`).** The phone and ChatGPT have to agree on exactly two things: what's due next (FSRS) and what counts as a right answer. So that logic lives in one pure TypeScript package. The Expo app and the Deno edge function both import it, and one test suite covers it.
-- **Reviews are the record; FSRS state is derived.** Every grade is an append-only review row with a UUID made where the review happened (the phone or ChatGPT). Each card's state comes from replaying its log. That makes sync a simple union of logs, so app and ChatGPT reviews never overwrite each other. The phone caches state in `card_state` only for speed.
+- **Reviews are the record; FSRS state is derived.** Every grade is an append-only review row with a UUID made where the review happened (the phone or ChatGPT). Each card's state comes from replaying its log. That makes sync a simple union of logs, so app and ChatGPT reviews never overwrite each other. The phone caches state in `card_state` only for speed. The one exception is **Undo** in practice, which deletes the review it takes back.
+- **Each direction is its own card.** Every review records whether it asked Arabic → English or English → Arabic, and each direction replays its own log into its own schedule (like reverse cards in Anki). Recognising a word and producing it are different skills, so getting one right says little about the other. Practice asks one direction or both mixed; the phone remembers the choice, and Home's due counts follow it. Reviews logged before directions existed count as Arabic → English.
+- **Deletes leave tombstones.** Sync pulls rows changed since a cursor, so a plain delete would be invisible to the other side. A trigger writes every delete (cascades included) to `deletions`, and the phone pulls those *first* on each sync, so nothing it still holds points at a row that's gone. Rows stay hard-deleted, which keeps the unique constraints simple: a deleted word can be added again. Phone-side deletes wait in `pending_deletes` until sync removes them on the server.
 - **The phone is offline-first.** The app reads only from SQLite. A review is saved locally, with its new state, before the next card shows. Sync runs quietly on launch, when the app returns to the foreground, when the network reconnects, and a few seconds after a review. The app never shows that it's syncing.
 - **The MCP server is a Supabase Edge Function.** It sits on the same platform as the database, so there's nothing extra to host. For now ChatGPT authenticates with a long secret in the URL path. The server checks it in constant time and acts as the single owner using the service role. OAuth can come later.
 
@@ -16,7 +18,8 @@ supabase/functions/mcp/   index.ts (HTTP + token) → server.ts (tools) → serv
 app/src/data/             SQLite schema + LocalStore
 app/src/sync/             Supabase client + SyncEngine
 app/src/practice/         PracticeSession (endless FSRS-ordered queue)
-app/src/app/              screens: Home, Practice, Type or say it, Your words, Add a word, Sign in
+app/src/app/              screens: Home, Practice, Type or say it, Your words, Add a word, Word, Deck, Settings, Sign in
+app/src/ui/               Flashcard (3D flip card), WordForm, shared components
 scripts/seed-dev.mts       local-only test user + the design's sample cards
 ```
 
@@ -89,6 +92,6 @@ cd app && npx tsc --noEmit && npx expo lint
    - Name: **Kilma**.
    - URL: `https://<ref>.supabase.co/functions/v1/mcp/<MCP_SECRET_TOKEN>`.
    - Authentication: **No authentication**. The token in the URL is the secret, so treat the URL like a password.
-3. Try "Add these 5 words to my Food and ordering deck: …" or "Which Kilma words do I keep forgetting? Quiz me and log the results."
+3. Try "Move جوعان to my Feelings deck", "Delete the Family deck", or "Add these 5 words to my Food and ordering deck: …" or "Which Kilma words do I keep forgetting? Quiz me and log the results."
 
-Tools: `add_words`, `list_words`, `get_progress`, `log_reviews`.
+Tools: `add_words`, `list_words`, `list_decks`, `update_word`, `delete_words`, `rename_deck`, `delete_deck`, `get_progress`, `log_reviews`. The delete tools are marked destructive, so ChatGPT asks before using them. `log_reviews` takes a `direction` (`ar_en` by default, `en_ar` for English → Arabic quizzes), and `get_progress` and `list_decks` report each direction separately.

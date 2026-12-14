@@ -1,24 +1,50 @@
-import { buildQueue, type Card, type Grade } from '@kilma/core';
+import {
+  buildQueue, isDue, itemKey, studyItems,
+  type Card, type CardState, type Grade, type PracticeMode, type StudyItem,
+} from '@kilma/core';
 import type { LocalStore } from '../data/localStore';
 
 export interface PracticeSnapshot {
   deckId: string | null;
-  card: Card | null;
+  /** Which way practice asks: Arabic → English, English → Arabic, or both mixed. */
+  mode: PracticeMode;
+  /** The word on screen and which way it's being asked. */
+  item: StudyItem | null;
   /** False until the first queue is loaded, so screens can tell "loading" from "no cards yet". */
   ready: boolean;
+  /** Grades given in this run. */
+  gotIt: number;
+  forgot: number;
+  /** Cards in this run's pool that are new or due right now. */
+  dueLeft: number;
+  canUndo: boolean;
 }
+
+interface Graded { reviewId: string; item: StudyItem; grade: Grade }
+
+const EMPTY: PracticeSnapshot = {
+  deckId: null, mode: 'ar_en', item: null, ready: false, gotIt: 0, forgot: 0, dueLeft: 0, canUndo: false,
+};
+
+const keyOf = (i: StudyItem): string => itemKey(i.card.id, i.direction);
+const sameItem = (a: StudyItem | null, b: StudyItem | null): boolean => a !== null && b !== null && keyOf(a) === keyOf(b);
 
 /**
  * One endless practice run. Holds the FSRS-ordered queue in memory; when it runs out, it rebuilds
- * from the latest states so practice never ends. Grading is saved locally before the next card shows.
+ * from the latest states so practice never ends. Each direction of a word is its own card with its
+ * own schedule. Grading is saved locally before the next card shows, and the run keeps its grades
+ * so they can be undone in reverse order.
  */
 export class PracticeSession {
-  private queue: Card[] = [];
+  private queue: StudyItem[] = [];
   private index = 0;
-  private snapshot: PracticeSnapshot = { deckId: null, card: null, ready: false };
+  private pool: StudyItem[] = [];
+  private states = new Map<string, CardState>();
+  private history: Graded[] = [];
+  private snapshot: PracticeSnapshot = EMPTY;
   private readonly listeners = new Set<() => void>();
 
-  constructor(private readonly store: LocalStore, private readonly onGraded: () => void) {}
+  constructor(private readonly store: LocalStore, private readonly onChanged: () => void) {}
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -27,41 +53,93 @@ export class PracticeSession {
 
   getSnapshot = (): PracticeSnapshot => this.snapshot;
 
+  /** Picks up the direction chosen last time on this phone. */
+  async loadMode(): Promise<void> {
+    this.set({ ...this.snapshot, mode: await this.store.practiceMode() });
+  }
+
   async start(deckId: string | null): Promise<void> {
-    this.set({ deckId, card: null, ready: false });
-    await this.rebuild(null);
+    this.history = [];
+    this.set({ ...EMPTY, mode: this.snapshot.mode, deckId });
+    await this.load();
+    this.rebuild(null);
+  }
+
+  /** Switches direction, remembers it, and starts the run over in the new direction. */
+  async setMode(mode: PracticeMode): Promise<void> {
+    if (mode === this.snapshot.mode) return;
+    await this.store.setPracticeMode(mode);
+    this.set({ ...this.snapshot, mode });
+    if (this.snapshot.ready) await this.start(this.snapshot.deckId);
   }
 
   async grade(grade: Grade): Promise<void> {
-    const card = this.snapshot.card;
-    if (!card) return;
-    await this.store.recordReview(card.id, grade);
-    this.onGraded();
+    const item = this.snapshot.item;
+    if (!item) return;
+    const { reviewId, state } = await this.store.recordReview(item.card.id, item.direction, grade);
+    this.states.set(keyOf(item), state);
+    this.history.push({ reviewId, item, grade });
+    this.onChanged();
     this.index += 1;
-    if (this.index >= this.queue.length) await this.rebuild(card.id);
-    else this.set({ ...this.snapshot, card: this.queue[this.index] ?? null });
+    if (this.index >= this.queue.length) this.rebuild(item);
+    else this.show(this.queue[this.index] ?? null);
   }
 
-  /** New cards may have synced in; pick them up without interrupting the card on screen. */
+  /** Takes back the last grade and shows that card again. */
+  async undo(): Promise<void> {
+    const last = this.history.pop();
+    if (!last) return;
+    const state = await this.store.undoReview(last.reviewId);
+    if (state) this.states.set(keyOf(last.item), state);
+    this.onChanged();
+    this.queue = [last.item, ...this.queue.slice(this.index).filter((i) => !sameItem(i, last.item))];
+    this.index = 0;
+    this.show(last.item);
+  }
+
+  /** Words may have synced in, changed or been deleted; pick that up without interrupting the card on screen. */
   async refresh(): Promise<void> {
-    const current = this.snapshot.card;
-    const cards = await this.store.cards();
-    const states = await this.store.states();
-    const rest = buildQueue(cards, states, new Date(), this.snapshot.deckId ?? undefined).filter((c) => c.id !== current?.id);
+    await this.load();
+    const onScreen = this.snapshot.item;
+    const current = onScreen ? this.pool.find((i) => sameItem(i, onScreen)) ?? null : null;
+    const known = new Set(this.pool.map(keyOf));
+    this.history = this.history.filter((h) => known.has(keyOf(h.item)));
+    const rest = buildQueue(this.pool, this.states, new Date()).filter((i) => !sameItem(i, current));
     this.queue = current ? [current, ...rest] : rest;
     this.index = 0;
-    this.set({ ...this.snapshot, card: this.queue[0] ?? null, ready: true });
+    this.show(this.queue[0] ?? null);
   }
 
-  private async rebuild(justReviewedId: string | null): Promise<void> {
+  private async load(): Promise<void> {
     const cards = await this.store.cards();
-    const states = await this.store.states();
-    const queue = buildQueue(cards, states, new Date(), this.snapshot.deckId ?? undefined);
-    // Don't show the same card twice in a row when there is anything else to show.
-    if (queue.length > 1 && queue[0]?.id === justReviewedId) queue.push(queue.shift()!);
+    const deckId = this.snapshot.deckId;
+    const inDeck: Card[] = deckId ? cards.filter((c) => c.deckId === deckId) : cards;
+    this.pool = studyItems(inDeck, this.snapshot.mode);
+    this.states = await this.store.states();
+  }
+
+  private rebuild(justReviewed: StudyItem | null): void {
+    const queue = buildQueue(this.pool, this.states, new Date());
+    // Don't show the same word twice in a row (either way round) when there is anything else to show.
+    const repeats = (i: StudyItem | undefined): boolean => i !== undefined && i.card.id === justReviewed?.card.id;
+    const fresh = queue.findIndex((i) => !repeats(i));
+    if (fresh > 0) queue.push(...queue.splice(0, fresh));
     this.queue = queue;
     this.index = 0;
-    this.set({ ...this.snapshot, card: queue[0] ?? null, ready: true });
+    this.show(queue[0] ?? null);
+  }
+
+  private show(item: StudyItem | null): void {
+    const now = new Date();
+    this.set({
+      ...this.snapshot,
+      item,
+      ready: true,
+      gotIt: this.history.filter((h) => h.grade === 'got_it').length,
+      forgot: this.history.filter((h) => h.grade === 'forgot').length,
+      dueLeft: this.pool.filter((i) => isDue(this.states.get(keyOf(i)), now)).length,
+      canUndo: this.history.length > 0,
+    });
   }
 
   private set(next: PracticeSnapshot): void {

@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { replay, replayAll } from '../src/scheduling.ts';
 import type { Review } from '../src/types.ts';
 
-const r = (id: string, grade: Review['grade'], at: string, cardId = 'c1'): Review => ({
-  id, cardId, grade, reviewedAt: at, source: 'app',
+const r = (id: string, grade: Review['grade'], at: string, cardId = 'c1', direction: Review['direction'] = 'ar_en'): Review => ({
+  id, cardId, grade, reviewedAt: at, source: 'app', direction,
 });
 
 describe('replay', () => {
@@ -47,5 +47,18 @@ describe('replay', () => {
     ]);
     expect(states.get('c1')!.reps).toBe(1);
     expect(states.get('c2')!.reps).toBe(2);
+  });
+
+  it('schedules each direction on its own', async () => {
+    const log = [
+      r('a', 'got_it', '2026-01-01T00:00:00.000Z'),
+      r('b', 'forgot', '2026-01-01T00:00:00.000Z', 'c1', 'en_ar'),
+      r('c', 'forgot', '2026-01-02T00:00:00.000Z', 'c1', 'en_ar'),
+    ];
+    expect((await replay('c1', log)).reps).toBe(1);
+    const reverse = await replay('c1', log, 'en_ar');
+    expect(reverse.reps).toBe(2);
+    expect(reverse.direction).toBe('en_ar');
+    expect((await replayAll(['c1'], log, 'en_ar')).get('c1')!.reps).toBe(2);
   });
 });

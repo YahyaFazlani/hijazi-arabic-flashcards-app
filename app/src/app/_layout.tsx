@@ -13,6 +13,13 @@ import { colors } from '../ui/theme';
 
 SplashScreen.preventAutoHideAsync();
 
+const sheet = (detents: number[]) => ({
+  presentation: 'formSheet' as const,
+  sheetAllowedDetents: detents,
+  sheetGrabberVisible: true,
+  contentStyle: { backgroundColor: colors.surface },
+});
+
 function Navigator() {
   const { session, authReady } = useKilma();
   useEffect(() => { if (authReady) SplashScreen.hideAsync(); }, [authReady]);
@@ -24,7 +31,10 @@ function Navigator() {
         <Stack.Screen name="practice" />
         <Stack.Screen name="typed" />
         <Stack.Screen name="words" />
-        <Stack.Screen name="add-word" options={{ presentation: 'formSheet', sheetAllowedDetents: [0.75], sheetGrabberVisible: true, contentStyle: { backgroundColor: colors.surface } }} />
+        <Stack.Screen name="settings" />
+        <Stack.Screen name="add-word" options={sheet([0.75, 1])} />
+        <Stack.Screen name="word/[id]" options={sheet([0.85, 1])} />
+        <Stack.Screen name="deck/[id]" options={sheet([0.5])} />
       </Stack.Protected>
       <Stack.Protected guard={session === null}>
         <Stack.Screen name="sign-in" />

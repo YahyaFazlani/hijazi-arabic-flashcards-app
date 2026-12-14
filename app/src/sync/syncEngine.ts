@@ -1,6 +1,6 @@
 import type { Card, Deck, Review } from '@kilma/core';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { LocalStore } from '../data/localStore';
+import type { DeletableTable, LocalStore, Tombstone } from '../data/localStore';
 
 const PAGE = 1000;
 /** Re-read a little before the last cursor so rows committed slightly out of order are not missed. Upserts are idempotent. */
@@ -19,15 +19,20 @@ const rowToCard = (r: Row): Card & { arabicKey: string } => ({
   createdAt: r.created_at as string, updatedAt: r.updated_at as string,
 });
 const rowToReview = (r: Row): Review => ({
-  id: r.id as string, cardId: r.card_id as string, grade: r.grade as Review['grade'],
+  id: r.id as string, cardId: r.card_id as string, direction: (r.direction ?? 'ar_en') as Review['direction'],
+  grade: r.grade as Review['grade'],
   reviewedAt: r.reviewed_at as string, source: r.source as Review['source'],
 });
 
+const rowToTombstone = (r: Row): Tombstone => ({ tableName: r.table_name as DeletableTable, rowId: r.row_id as string });
+
 /**
  * Two-way sync between the phone copy and Supabase.
- * Push: decks, then cards, then reviews (so foreign keys exist). Pull: everything changed since the
- * last cursor. Reviews are only ever added, and FSRS state is recomputed from the merged log, so the
- * app and ChatGPT never overwrite each other.
+ * 1. Pull deletions first, so nothing dirty here still points at a row that's gone on the server
+ *    (pushing it would fail on a foreign key every time).
+ * 2. Push this phone's deletes, then decks, cards and reviews (in that order, so foreign keys exist).
+ * 3. Pull everything changed since the last cursor.
+ * FSRS state is recomputed from the merged review log, so the app and ChatGPT never overwrite each other.
  */
 export class SyncEngine {
   private running: Promise<boolean> | null = null;
@@ -43,21 +48,44 @@ export class SyncEngine {
   private async run(): Promise<boolean> {
     const { data } = await this.db.auth.getSession();
     if (!data.session) return false;
+    const deleted = await this.pullDeletions();
+    await this.pushDeletes();
     await this.pushDecks();
     await this.pushCards(data.session.user.id);
     await this.pushReviews();
-    return this.pull();
+    return (await this.pull()) || deleted;
   }
 
+  private async pullDeletions(): Promise<boolean> {
+    const tombstones = (await this.fetchSince('deletions', 'deleted_at', 'row_id')).map(rowToTombstone);
+    await this.store.applyRemoteDeletions(tombstones);
+    return tombstones.length > 0;
+  }
+
+  private async pushDeletes(): Promise<void> {
+    const pending = await this.store.pendingDeletes();
+    for (const table of ['reviews', 'cards', 'decks'] as const) {
+      const items = pending.filter((t) => t.tableName === table);
+      if (items.length === 0) continue;
+      // Deleting a row that is already gone is a no-op, so retries are safe.
+      const { error } = await this.db.from(table).delete().in('id', items.map((t) => t.rowId));
+      if (error) throw error;
+      await this.store.clearPendingDeletes(items);
+    }
+  }
+
+  /** By id, so a rename updates the deck. A name clash means the deck was made elsewhere first: adopt that one. */
   private async pushDecks(): Promise<void> {
     for (const deck of await this.store.dirtyDecks()) {
-      const { data, error } = await this.db.from('decks')
-        .upsert({ name: deck.name }, { onConflict: 'user_id,name' })
-        .select('id')
-        .single();
+      const { error } = await this.db.from('decks').upsert({ id: deck.id, name: deck.name }, { onConflict: 'id' });
+      if (error?.code === UNIQUE_VIOLATION) {
+        const { data, error: findError } = await this.db.from('decks').select('id').eq('name', deck.name).single();
+        if (findError) throw findError;
+        await this.store.remapDeck(deck.id, data.id as string);
+        continue;
+      }
       if (error) throw error;
-      await this.store.remapDeck(deck.id, data.id as string);
-      await this.store.markClean('decks', [data.id as string]);
+      await this.store.markClean('decks', [deck.id]);
     }
   }
 
@@ -84,7 +112,9 @@ export class SyncEngine {
   private async pushReviews(): Promise<void> {
     for (let batch = await this.store.dirtyReviews(); batch.length > 0; batch = await this.store.dirtyReviews()) {
       const { error } = await this.db.from('reviews').upsert(
-        batch.map((r) => ({ id: r.id, card_id: r.cardId, grade: r.grade, reviewed_at: r.reviewedAt, source: r.source })),
+        batch.map((r) => ({
+          id: r.id, card_id: r.cardId, direction: r.direction, grade: r.grade, reviewed_at: r.reviewedAt, source: r.source,
+        })),
         { onConflict: 'id', ignoreDuplicates: true },
       );
       if (error) throw error;
@@ -103,14 +133,18 @@ export class SyncEngine {
     return true;
   }
 
-  private async fetchSince(table: 'decks' | 'cards' | 'reviews', column: 'updated_at' | 'synced_at'): Promise<Row[]> {
+  private async fetchSince(
+    table: 'decks' | 'cards' | 'reviews' | 'deletions',
+    column: 'updated_at' | 'synced_at' | 'deleted_at',
+    tiebreak: 'id' | 'row_id' = 'id',
+  ): Promise<Row[]> {
     const metaKey = `cursor:${table}`;
     const cursor = await this.store.getMeta(metaKey);
     const since = cursor ? new Date(new Date(cursor).getTime() - OVERLAP_MS).toISOString() : '1970-01-01T00:00:00Z';
     const rows: Row[] = [];
     for (let from = 0; ; from += PAGE) {
       const { data, error } = await this.db.from(table).select().gte(column, since)
-        .order(column, { ascending: true }).order('id', { ascending: true }).range(from, from + PAGE - 1);
+        .order(column, { ascending: true }).order(tiebreak, { ascending: true }).range(from, from + PAGE - 1);
       if (error) throw error;
       rows.push(...(data as Row[]));
       if (data.length < PAGE) break;

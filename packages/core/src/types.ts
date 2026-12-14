@@ -1,5 +1,9 @@
 export type Grade = 'forgot' | 'got_it';
 export type Source = 'app' | 'chatgpt';
+/** Which side is the prompt: ar_en shows Arabic and asks for English, en_ar the reverse. Each has its own schedule. */
+export type Direction = 'ar_en' | 'en_ar';
+/** What a practice run asks: one direction, or both mixed together. */
+export type PracticeMode = Direction | 'mixed';
 
 export interface Deck {
   id: string;
@@ -28,11 +32,13 @@ export interface Review {
   grade: Grade;
   reviewedAt: string;
   source: Source;
+  direction: Direction;
 }
 
-/** Derived FSRS memory state for one card. Never synced; always recomputed from reviews. */
+/** Derived FSRS memory state for one card in one direction. Never synced; always recomputed from reviews. */
 export interface CardState {
   cardId: string;
+  direction: Direction;
   due: string | null;
   stability: number;
   stabilityFast: number;
@@ -40,4 +46,10 @@ export interface CardState {
   reps: number;
   lapses: number;
   lastReview: string | null;
+}
+
+/** One thing to practise: a word asked in one direction. */
+export interface StudyItem {
+  card: Card;
+  direction: Direction;
 }

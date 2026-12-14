@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Card, Deck, Review } from '@kilma/core';
-import type { KilmaRepository, NewCard } from './repository.ts';
+import type { CardPatch, KilmaRepository, NewCard } from './repository.ts';
 
 type Row = Record<string, unknown>;
 
@@ -31,6 +31,7 @@ const toReview = (r: Row): Review => ({
   grade: r.grade as Review['grade'],
   reviewedAt: r.reviewed_at as string,
   source: r.source as Review['source'],
+  direction: (r.direction as Review['direction']) ?? 'ar_en',
 });
 
 function check<T>(result: { data: T | null; error: { message: string } | null }): NonNullable<T> | null {
@@ -56,6 +57,54 @@ export class SupabaseKilmaRepository implements KilmaRepository {
   async listDecks(): Promise<Deck[]> {
     const rows = check(await this.db.from('decks').select().eq('user_id', this.userId).order('name'));
     return ((rows ?? []) as Row[]).map(toDeck);
+  }
+
+  async renameDeck(id: string, name: string): Promise<Deck> {
+    const row = check(
+      await this.db.from('decks').update({ name: name.trim() }).eq('user_id', this.userId).eq('id', id).select().single(),
+    );
+    if (!row) throw new Error(`Deck ${id} not found`);
+    return toDeck(row as Row);
+  }
+
+  async deleteDeck(id: string): Promise<void> {
+    check(await this.db.from('decks').delete().eq('user_id', this.userId).eq('id', id));
+  }
+
+  async cardIdByArabicKey(key: string): Promise<string | null> {
+    const row = check(
+      await this.db.from('cards').select('id').eq('user_id', this.userId).eq('arabic_key', key).maybeSingle(),
+    );
+    return row ? ((row as Row).id as string) : null;
+  }
+
+  async getCards(ids: string[]): Promise<Card[]> {
+    if (ids.length === 0) return [];
+    const rows = check(await this.db.from('cards').select().eq('user_id', this.userId).in('id', ids));
+    return ((rows ?? []) as Row[]).map(toCard);
+  }
+
+  async updateCard(id: string, patch: CardPatch): Promise<Card> {
+    const columns: Row = {};
+    if (patch.deckId !== undefined) columns.deck_id = patch.deckId;
+    if (patch.arabic !== undefined) columns.arabic = patch.arabic;
+    if (patch.arabicKey !== undefined) columns.arabic_key = patch.arabicKey;
+    if (patch.translit !== undefined) columns.translit = patch.translit;
+    if (patch.english !== undefined) columns.english = patch.english;
+    if (patch.exampleAr !== undefined) columns.example_ar = patch.exampleAr;
+    if (patch.exampleEn !== undefined) columns.example_en = patch.exampleEn;
+    if (patch.acceptedAnswers !== undefined) columns.accepted_answers = patch.acceptedAnswers;
+    const row = check(
+      await this.db.from('cards').update(columns).eq('user_id', this.userId).eq('id', id).select().single(),
+    );
+    if (!row) throw new Error(`Card ${id} not found`);
+    return toCard(row as Row);
+  }
+
+  async deleteCards(ids: string[]): Promise<string[]> {
+    if (ids.length === 0) return [];
+    const rows = check(await this.db.from('cards').delete().eq('user_id', this.userId).in('id', ids).select('id'));
+    return ((rows ?? []) as Row[]).map((r) => r.id as string);
   }
 
   async existingArabicKeys(keys: string[]): Promise<Set<string>> {
@@ -114,6 +163,7 @@ export class SupabaseKilmaRepository implements KilmaRepository {
         grade: r.grade,
         reviewed_at: r.reviewedAt,
         source: r.source,
+        direction: r.direction,
       })), { onConflict: 'id', ignoreDuplicates: true }),
     );
   }
