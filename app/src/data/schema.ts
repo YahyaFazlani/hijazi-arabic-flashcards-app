@@ -75,6 +75,13 @@ const MIGRATIONS: string[] = [
   );
   INSERT OR REPLACE INTO meta (key, value) VALUES ('states_stale', '1');
   `,
+  // Daily limits need to know when a word was first practised, and due dates now rest a recalled word for a day.
+  // Both come from replaying reviews, so the cache is emptied and refilled as above.
+  `
+  DELETE FROM card_state;
+  ALTER TABLE card_state ADD COLUMN first_review TEXT;
+  INSERT OR REPLACE INTO meta (key, value) VALUES ('states_stale', '1');
+  `,
 ];
 
 export async function migrate(db: SQLiteDatabase): Promise<void> {

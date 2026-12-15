@@ -4,7 +4,7 @@ import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput } from 'react
 import { DuplicateDeckError, type DeckSummary } from '../../data/localStore';
 import { useKilma, usePractice } from '../../KilmaProvider';
 import { PrimaryButton } from '../../ui/components';
-import { plural } from '../../ui/format';
+import { describeToday, plural } from '../../ui/format';
 import { colors, fonts, radii } from '../../ui/theme';
 
 /** Rename a deck or delete it with its words. */
@@ -17,8 +17,8 @@ export default function DeckPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    store.deckSummaries(mode).then((list) => {
-      const found = list.find((d) => d.deck.id === id);
+    store.todaySummary(mode).then(({ decks }) => {
+      const found = decks.find((d) => d.deck.id === id);
       if (!found) { router.back(); return; }
       setSummary(found);
       setName(found.deck.name);
@@ -51,7 +51,7 @@ export default function DeckPage() {
   return (
     <ScrollView contentContainerStyle={s.sheet} keyboardShouldPersistTaps="handled">
       <Text style={s.title}>Deck</Text>
-      <Text style={s.sub}>{plural(summary.words, 'word')} · {summary.due} due</Text>
+      <Text style={s.sub}>{[plural(summary.words, 'word'), describeToday(summary)].filter(Boolean).join(' · ')}</Text>
       <TextInput
         style={s.input} value={name} onChangeText={(t) => { setName(t); setError(null); }}
         accessibilityLabel="Deck name" placeholder="Deck name" placeholderTextColor={colors.textFaint}

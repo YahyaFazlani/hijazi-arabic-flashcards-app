@@ -1,6 +1,6 @@
 import {
-  isDue, itemKey, sessionQueue, studyItems, withRetry,
-  type Card, type CardState, type Grade, type PracticeMode, type StudyItem,
+  extraItems, itemKey, planToday, studyItems, todayQueue, withRetry,
+  type Card, type CardState, type Extra, type Grade, type PracticeMode, type StudyItem,
 } from '@kilma/core';
 import type { LocalStore } from '../data/localStore';
 
@@ -14,15 +14,16 @@ export interface PracticeSnapshot {
   turn: number;
   /** False until the first queue is loaded, so screens can tell "loading" from "no cards yet". */
   ready: boolean;
-  /** Everything due and new has been shown this run; words remain but none need practice now. */
+  /** Everything planned for this run has been recalled; words exist but none need practice now. */
   caughtUp: boolean;
-  /** Showing not-yet-due words after being caught up. Caught up while ahead means every word was shown. */
-  ahead: boolean;
-  /** Grades given in this run. */
-  gotIt: number;
-  forgot: number;
-  /** Items still due in this run. */
-  dueLeft: number;
+  /** Words recalled in this run. */
+  finished: number;
+  /** Words still to recall in this run, including missed ones waiting to come back. */
+  left: number;
+  /** Words missed at least once in this run. */
+  missed: number;
+  /** What "Keep going" would add once caught up; null when every word has been practised today. */
+  more: { kind: Extra['kind']; count: number } | null;
   canUndo: boolean;
 }
 
@@ -30,23 +31,25 @@ interface Graded {
   reviewId: string;
   item: StudyItem;
   grade: Grade;
-  /** This grade put the item back in the queue for a second try. */
-  queuedRetry: boolean;
 }
 
+/** The parts of the phone's store a run needs. */
+export type PracticeStore = Pick<LocalStore, 'cards' | 'states' | 'recordReview' | 'undoReview' | 'practiceMode' | 'setPracticeMode'>;
+
 const EMPTY: PracticeSnapshot = {
-  deckId: null, mode: 'ar_en', item: null, turn: 0, ready: false, caughtUp: false, ahead: false, gotIt: 0, forgot: 0, dueLeft: 0, canUndo: false,
+  deckId: null, mode: 'ar_en', item: null, turn: 0, ready: false, caughtUp: false, finished: 0, left: 0, missed: 0, more: null, canUndo: false,
 };
 
+const randomSeed = (): number => Math.floor(Math.random() * 2 ** 32);
 const keyOf = (i: StudyItem): string => itemKey(i.card.id, i.direction);
 const sameItem = (a: StudyItem | null, b: StudyItem | null): boolean => a !== null && b !== null && keyOf(a) === keyOf(b);
 
 /**
- * One practice run over the FSRS-ordered queue. Each direction of a word is its own card with its
- * own schedule. Within a run, a word you got is not shown again, and a word you forgot comes back
- * once a few cards later. When nothing due or new is left the run is caught up; practising ahead
- * then offers not-yet-due words, each at most once. Grading is saved locally before the next card
- * shows, and the run keeps its grades so they can be undone in reverse order.
+ * One practice run over today's plan, in an order that differs every run. Each direction of a word is its own
+ * card with its own schedule. A word you got is finished; a word you forgot keeps coming back a few cards later
+ * until you get it. When nothing is left the run is caught up, and keepGoing() adds a few more words at a time.
+ * Grading is saved locally before the next card shows, and the run keeps its grades so they can be undone in
+ * reverse order.
  */
 export class PracticeSession {
   private queue: StudyItem[] = [];
@@ -54,16 +57,19 @@ export class PracticeSession {
   private pool: StudyItem[] = [];
   private states = new Map<string, CardState>();
   private history: Graded[] = [];
-  /** Items this run won't show again. */
-  private done = new Set<string>();
-  /** Items forgotten once this run and already given their second try in the queue. */
-  private retried = new Set<string>();
-  /** Practising words that aren't due yet, after being caught up. */
-  private ahead = false;
+  /** Words added by "Keep going", beyond today's plan. */
+  private extra: StudyItem[] = [];
+  /** Fixes this run's shuffle, so re-planning mid-run keeps the same order and new words. */
+  private seed = 0;
   private snapshot: PracticeSnapshot = EMPTY;
   private readonly listeners = new Set<() => void>();
 
-  constructor(private readonly store: LocalStore, private readonly onChanged: () => void) {}
+  constructor(
+    private readonly store: PracticeStore,
+    private readonly onChanged: () => void,
+    private readonly newSeed: () => number = randomSeed,
+    private readonly now: () => Date = () => new Date(),
+  ) {}
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -79,12 +85,11 @@ export class PracticeSession {
 
   async start(deckId: string | null): Promise<void> {
     this.history = [];
-    this.done = new Set();
-    this.retried = new Set();
-    this.ahead = false;
+    this.extra = [];
+    this.seed = this.newSeed();
     this.set({ ...EMPTY, mode: this.snapshot.mode, deckId });
     await this.load();
-    this.rebuild(null);
+    this.deal(this.remaining());
   }
 
   /** Switches direction, remembers it, and starts the run over in the new direction. */
@@ -98,62 +103,51 @@ export class PracticeSession {
   async grade(grade: Grade): Promise<void> {
     const item = this.snapshot.item;
     if (!item) return;
-    const key = keyOf(item);
-    const { reviewId, state } = await this.store.recordReview(item.card.id, item.direction, grade);
-    this.states.set(key, state);
-    // A first "Forgot" earns one more try later in this run; anything else finishes the item.
-    const queuedRetry = grade === 'forgot' && !this.retried.has(key);
-    if (queuedRetry) {
-      this.retried.add(key);
-      this.queue = withRetry(this.queue, this.index + 1, item);
-    } else {
-      this.done.add(key);
-    }
-    this.history.push({ reviewId, item, grade, queuedRetry });
+    const { reviewId, state } = await this.store.recordReview(item.card.id, item.direction, grade, this.now());
+    this.states.set(keyOf(item), state);
+    this.history.push({ reviewId, item, grade });
+    if (grade === 'forgot') this.queue = withRetry(this.queue, this.index + 1, item);
     this.onChanged();
     this.index += 1;
-    if (this.index >= this.queue.length) this.rebuild(item);
+    // At the end, plan once more: words may have become due while practising.
+    if (this.index >= this.queue.length) this.deal(this.remaining());
     else this.show(this.queue[this.index] ?? null);
   }
 
-  /** After being caught up: keep going with words that aren't due yet, each once. */
-  practiceAhead(): void {
-    this.ahead = true;
-    this.rebuild(null);
+  /** After being caught up: adds a few new words, or words that aren't due yet. */
+  keepGoing(): void {
+    this.extra = extraItems(this.pool, this.states, this.now(), this.seed)?.items ?? [];
+    this.deal(this.remaining());
   }
 
   /** Takes back the last grade and shows that card again. */
   async undo(): Promise<void> {
     const last = this.history.pop();
     if (!last) return;
-    const key = keyOf(last.item);
     const state = await this.store.undoReview(last.reviewId);
-    if (state) this.states.set(key, state);
-    this.done.delete(key);
-    if (last.queuedRetry) this.retried.delete(key);
+    if (state) this.states.set(keyOf(last.item), state);
     this.onChanged();
-    // Dropping later copies also takes back the second try a "Forgot" queued.
-    this.queue = [last.item, ...this.queue.slice(this.index).filter((i) => !sameItem(i, last.item))];
-    this.index = 0;
-    this.show(last.item);
+    // Dropping later copies also takes back the retry a "Forgot" queued.
+    this.deal([last.item, ...this.queue.slice(this.index).filter((i) => !sameItem(i, last.item))]);
   }
 
   /** Words may have synced in, changed or been deleted; pick that up without interrupting the card on screen. */
   async refresh(): Promise<void> {
     await this.load();
-    const known = new Set(this.pool.map(keyOf));
+    const fresh = new Map(this.pool.map((i) => [keyOf(i), i]));
     const onScreen = this.snapshot.item;
-    const current = onScreen && known.has(keyOf(onScreen)) ? this.pool.find((i) => sameItem(i, onScreen)) ?? null : null;
-    this.history = this.history.filter((h) => known.has(keyOf(h.item)));
-    // Second tries already waiting keep their place in line.
+    const current = onScreen ? fresh.get(keyOf(onScreen)) ?? null : null;
+    this.history = this.history.filter((h) => fresh.has(keyOf(h.item)));
+    // Missed words already waiting keep their place in line.
+    const missed = this.missedKeys();
+    const finished = this.finishedKeys();
     const retries = this.queue.slice(this.index + 1)
-      .filter((i) => known.has(keyOf(i)) && this.retried.has(keyOf(i)) && !this.done.has(keyOf(i)));
+      .map(keyOf).filter((key) => missed.has(key) && !finished.has(key))
+      .flatMap((key) => fresh.get(key) ?? []);
     const waiting = new Set(retries.map(keyOf));
     let rest = this.remaining().filter((i) => !sameItem(i, current) && !waiting.has(keyOf(i)));
     for (const retry of retries) rest = withRetry(rest, 0, retry);
-    this.queue = current ? [current, ...rest] : rest;
-    this.index = 0;
-    this.show(this.queue[0] ?? null, current === null);
+    this.deal(current ? [current, ...rest] : rest, current === null);
   }
 
   private async load(): Promise<void> {
@@ -164,34 +158,43 @@ export class PracticeSession {
     this.states = await this.store.states();
   }
 
+  /** Today's plan plus anything "Keep going" added, without the words this run has finished. */
   private remaining(): StudyItem[] {
-    return sessionQueue(this.pool, this.states, new Date(), this.done, this.ahead);
+    const inPool = new Map(this.pool.map((i) => [keyOf(i), i]));
+    const planned = todayQueue(planToday(this.pool, this.states, this.now(), this.seed));
+    const extra = this.extra.flatMap((i) => inPool.get(keyOf(i)) ?? []);
+    const finished = this.finishedKeys();
+    const byKey = new Map([...planned, ...extra].map((i) => [keyOf(i), i]));
+    return [...byKey.values()].filter((i) => !finished.has(keyOf(i)));
   }
 
-  private rebuild(justReviewed: StudyItem | null): void {
-    const queue = this.remaining();
-    // Don't show the same word twice in a row (either way round) when there is anything else to show.
-    const repeats = (i: StudyItem | undefined): boolean => i !== undefined && i.card.id === justReviewed?.card.id;
-    const fresh = queue.findIndex((i) => !repeats(i));
-    if (fresh > 0) queue.push(...queue.splice(0, fresh));
+  private missedKeys(): Set<string> {
+    return new Set(this.history.filter((h) => h.grade === 'forgot').map((h) => keyOf(h.item)));
+  }
+
+  private finishedKeys(): Set<string> {
+    return new Set(this.history.filter((h) => h.grade === 'got_it').map((h) => keyOf(h.item)));
+  }
+
+  /** Replaces the queue and shows its first item. `dealt` is false only when a refresh keeps the same card in place. */
+  private deal(queue: StudyItem[], dealt = true): void {
     this.queue = queue;
     this.index = 0;
-    this.show(queue[0] ?? null);
+    this.show(queue[0] ?? null, dealt);
   }
 
-  /** Puts an item on screen. `dealt` is false only when a refresh keeps the same card in place. */
   private show(item: StudyItem | null, dealt = true): void {
-    const now = new Date();
+    const more = item === null ? extraItems(this.pool, this.states, this.now(), this.seed) : null;
     this.set({
       ...this.snapshot,
       item,
       turn: dealt ? this.snapshot.turn + 1 : this.snapshot.turn,
       ready: true,
       caughtUp: item === null && this.pool.length > 0,
-      ahead: this.ahead,
-      gotIt: this.history.filter((h) => h.grade === 'got_it').length,
-      forgot: this.history.filter((h) => h.grade === 'forgot').length,
-      dueLeft: this.pool.filter((i) => !this.done.has(keyOf(i)) && isDue(this.states.get(keyOf(i)), now)).length,
+      finished: this.finishedKeys().size,
+      left: new Set(this.queue.slice(this.index).map(keyOf)).size,
+      missed: this.missedKeys().size,
+      more: more && { kind: more.kind, count: more.items.length },
       canUndo: this.history.length > 0,
     });
   }

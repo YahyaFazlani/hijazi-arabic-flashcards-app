@@ -18,8 +18,20 @@ const GRADE_TO_RATING: Record<Grade, FsrsGrade> = {
   got_it: Rating.Good,
 };
 
+const DAY_MS = 86_400_000;
+
+/**
+ * When to show a card next. FSRS works in fractions of a day, so a word missed and then recalled could come
+ * back within the hour. Here a recalled word rests for at least a day, and a missed one is due until recalled.
+ */
+function nextDue(fsrsDue: Date, last: Review): string {
+  const reviewedAt = new Date(last.reviewedAt).getTime();
+  if (last.grade === 'forgot') return new Date(reviewedAt).toISOString();
+  return new Date(Math.max(fsrsDue.getTime(), reviewedAt + DAY_MS)).toISOString();
+}
+
 export function emptyState(cardId: string, direction: Direction = 'ar_en'): CardState {
-  return { cardId, direction, due: null, stability: 0, stabilityFast: 0, difficulty: 0, reps: 0, lapses: 0, lastReview: null };
+  return { cardId, direction, due: null, stability: 0, stabilityFast: 0, difficulty: 0, reps: 0, lapses: 0, firstReview: null, lastReview: null };
 }
 
 /** Key for per-direction maps: each direction of a word is scheduled on its own. */
@@ -45,12 +57,13 @@ export async function replay(cardId: string, reviews: readonly Review[], directi
   return {
     cardId,
     direction,
-    due: card.dueAt.toISOString(),
+    due: nextDue(card.dueAt, own[own.length - 1]!),
     stability: card.stability,
     stabilityFast: card.stabilityFast,
     difficulty: card.difficulty,
     reps: card.reps,
     lapses: card.lapses,
+    firstReview: new Date(first.reviewedAt).toISOString(),
     lastReview: card.lastReviewAt ? card.lastReviewAt.toISOString() : null,
   };
 }

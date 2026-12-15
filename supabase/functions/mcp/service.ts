@@ -1,5 +1,5 @@
 import {
-  acceptedAnswersFor, arabicKey, isDue, replayAll,
+  acceptedAnswersFor, arabicKey, isDue, isNew, replayAll,
   type Card, type CardState, type Deck, type Direction, type Grade, type Review,
 } from '@kilma/core';
 import type { CardPatch, KilmaRepository } from './repository.ts';
@@ -43,11 +43,14 @@ export interface WordSummary {
 /** Memory state without the ids, for one direction. */
 export type DirectionProgress = Omit<CardState, 'cardId' | 'direction'>;
 
+/** Words in one direction that are due for review, and words never practised. The app introduces new ones gradually. */
+export interface DirectionCounts { review: number; new: number }
+
 export interface DeckSummary {
   name: string;
   words: number;
-  /** Words to practise now (new or due for review), per direction. */
-  due: { arabicToEnglish: number; englishToArabic: number };
+  arabicToEnglish: DirectionCounts;
+  englishToArabic: DirectionCounts;
 }
 
 export interface ProgressEntry {
@@ -121,8 +124,11 @@ export class KilmaService {
     const reverse = await replayAll(ids, reviews, 'en_ar');
     return decks.map((d) => {
       const inDeck = cards.filter((c) => c.deckId === d.id);
-      const dueIn = (states: Map<string, CardState>) => inDeck.filter((c) => isDue(states.get(c.id), now)).length;
-      return { name: d.name, words: inDeck.length, due: { arabicToEnglish: dueIn(forward), englishToArabic: dueIn(reverse) } };
+      const countsOf = (states: Map<string, CardState>): DirectionCounts => ({
+        review: inDeck.filter((c) => isDue(states.get(c.id), now)).length,
+        new: inDeck.filter((c) => isNew(states.get(c.id))).length,
+      });
+      return { name: d.name, words: inDeck.length, arabicToEnglish: countsOf(forward), englishToArabic: countsOf(reverse) };
     });
   }
 

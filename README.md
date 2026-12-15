@@ -1,23 +1,24 @@
 # Kilma
 
-A Hijazi Arabic flashcard app: open it, tap **Yalla** and flip cards until the train stops. FSRS schedules cards behind the scenes. Words come in from ChatGPT through an MCP server. See the Kilma PRD and the "Hijazi flashcards, simple" design.
+A Hijazi Arabic flashcard app: open it, tap **Yalla** and work through today's words. FSRS schedules cards behind the scenes. Words come in from ChatGPT through an MCP server. See the Kilma PRD and the "Hijazi flashcards, simple" design.
 
 ## Why it's built this way
 
 - **One shared core (`packages/core`).** The phone and ChatGPT have to agree on exactly two things: what's due next (FSRS) and what counts as a right answer. So that logic lives in one pure TypeScript package. The Expo app and the Deno edge function both import it, and one test suite covers it.
 - **Reviews are the record; FSRS state is derived.** Every grade is an append-only review row with a UUID made where the review happened (the phone or ChatGPT). Each card's state comes from replaying its log. That makes sync a simple union of logs, so app and ChatGPT reviews never overwrite each other. The phone caches state in `card_state` only for speed. The one exception is **Undo** in practice, which deletes the review it takes back.
-- **Each direction is its own card.** Every review records whether it asked Arabic → English or English → Arabic, and each direction replays its own log into its own schedule (like reverse cards in Anki). Recognising a word and producing it are different skills, so getting one right says little about the other. Practice asks one direction or both mixed; the phone remembers the choice, and Home's due counts follow it. Reviews logged before directions existed count as Arabic → English.
+- **Each direction is its own card.** Every review records whether it asked Arabic → English or English → Arabic, and each direction replays its own log into its own schedule (like reverse cards in Anki). Recognising a word and producing it are different skills, so getting one right says little about the other. Practice asks one direction or both mixed; the phone remembers the choice, and Home's counts follow it. Reviews logged before directions existed count as Arabic → English.
+- **A session is today's plan, freshly shuffled.** FSRS says which day a word is due; the app shuffles within each day, adds at most 10 new words a day, and repeats a missed word until you get it. A word you got is finished until at least tomorrow, so a second session never replays the first. The rules and the standards behind them are in [the practice session design](docs/superpowers/specs/2026-12-15-practice-sessions-design.md).
 - **Deletes leave tombstones.** Sync pulls rows changed since a cursor, so a plain delete would be invisible to the other side. A trigger writes every delete (cascades included) to `deletions`, and the phone pulls those *first* on each sync, so nothing it still holds points at a row that's gone. Rows stay hard-deleted, which keeps the unique constraints simple: a deleted word can be added again. Phone-side deletes wait in `pending_deletes` until sync removes them on the server.
 - **The phone is offline-first.** The app reads only from SQLite. A review is saved locally, with its new state, before the next card shows. Sync runs quietly on launch, when the app returns to the foreground, when the network reconnects, and a few seconds after a review. The app never shows that it's syncing.
 - **The MCP server is a Supabase Edge Function.** It sits on the same platform as the database, so there's nothing extra to host. For now ChatGPT authenticates with a long secret in the URL path. The server checks it in constant time and acts as the single owner using the service role. OAuth can come later.
 
 ```
-packages/core/            FSRS replay, practice queue, offline answer check (Vitest)
+packages/core/            FSRS replay, daily plan and queue, offline answer check (Vitest)
 supabase/migrations/      tables + RLS (reviews are insert-only)
 supabase/functions/mcp/   index.ts (HTTP + token) → server.ts (tools) → service.ts (use-cases) → supabase_repository.ts
 app/src/data/             SQLite schema + LocalStore
 app/src/sync/             Supabase client + SyncEngine
-app/src/practice/         PracticeSession (endless FSRS-ordered queue)
+app/src/practice/         PracticeSession (one run: repeats misses, progress, undo)
 app/src/app/              screens: Home, Practice, Type or say it, Your words, Add a word, Word, Deck, Settings, Sign in
 app/src/ui/               Flashcard (3D flip card), WordForm, shared components
 scripts/seed-dev.mts       local-only test user + the design's sample cards
@@ -55,7 +56,7 @@ Sign in with the dev account from `.env.example`. Speech needs a development bui
 ### Tests
 
 ```bash
-npx vitest run packages/core
+npx vitest run   # core rules and practice runs
 ```
 
 ```bash

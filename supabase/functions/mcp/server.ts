@@ -53,8 +53,8 @@ export function createMcpServer(service: KilmaService): McpServer {
 
   server.registerTool('list_decks', {
     title: 'List Kilma decks',
-    description: 'Lists the decks with how many words each has and how many are due to practise now (new or due for review), ' +
-      'separately for Arabic → English and English → Arabic.',
+    description: 'Lists the decks with how many words each has and how many are due for review or still new (never ' +
+      'practised), separately for Arabic → English and English → Arabic. The app introduces 10 new words a day.',
     inputSchema: {},
     annotations: { readOnlyHint: true },
   }, () => run(() => service.listDecks()));

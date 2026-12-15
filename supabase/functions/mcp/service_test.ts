@@ -182,8 +182,17 @@ Deno.test('list_decks counts words and due words', async () => {
   const { created } = await svc.addWords('Food', [{ arabic: 'جوعان', english: 'hungry' }, { arabic: 'شبعان', english: 'full' }]);
   await svc.logReviews([{ cardId: created[0]!.id, grade: 'got_it', reviewedAt: '2026-01-01T00:00:00.000Z' }]);
   assertEquals(await svc.listDecks(new Date('2026-01-01T00:01:00.000Z')), [
-    { name: 'Food', words: 2, due: { arabicToEnglish: 1, englishToArabic: 2 } },
+    { name: 'Food', words: 2, arabicToEnglish: { review: 0, new: 1 }, englishToArabic: { review: 0, new: 2 } },
   ]);
+});
+
+Deno.test('list_decks counts a missed word as due straight away', async () => {
+  const repo = new MemoryRepo();
+  const svc = new KilmaService(repo, repo.id);
+  const { created } = await svc.addWords('Food', [{ arabic: 'جوعان', english: 'hungry' }]);
+  await svc.logReviews([{ cardId: created[0]!.id, grade: 'forgot', reviewedAt: '2026-01-01T00:00:00.000Z' }]);
+  const [deck] = await svc.listDecks(new Date('2026-01-01T00:01:00.000Z'));
+  assertEquals(deck!.arabicToEnglish, { review: 1, new: 0 });
 });
 
 Deno.test('log_reviews keeps English → Arabic on its own schedule', async () => {

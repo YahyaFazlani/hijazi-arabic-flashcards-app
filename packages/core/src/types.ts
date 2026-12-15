@@ -45,6 +45,8 @@ export interface CardState {
   difficulty: number;
   reps: number;
   lapses: number;
+  /** When this direction was first practised; counts towards the daily limit on new words. */
+  firstReview: string | null;
   lastReview: string | null;
 }
 

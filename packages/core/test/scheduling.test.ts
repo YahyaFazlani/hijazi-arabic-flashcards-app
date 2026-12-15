@@ -19,6 +19,23 @@ describe('replay', () => {
     expect(s.due! > '2026-01-02T00:00:00.000Z').toBe(true);
   });
 
+  it('rests a word for a day once recalled, even if it was missed a minute earlier', async () => {
+    const s = await replay('c1', [
+      r('a', 'forgot', '2026-01-01T09:00:00.000Z'),
+      r('b', 'got_it', '2026-01-01T09:01:00.000Z'),
+    ]);
+    expect(s.due! >= '2026-01-02T09:01:00.000Z').toBe(true);
+    expect(s.firstReview).toBe('2026-01-01T09:00:00.000Z');
+  });
+
+  it('keeps a missed word due until it is recalled', async () => {
+    const s = await replay('c1', [
+      r('a', 'got_it', '2026-01-01T09:00:00.000Z'),
+      r('b', 'forgot', '2026-03-01T09:00:00.000Z'),
+    ]);
+    expect(s.due).toBe('2026-03-01T09:00:00.000Z');
+  });
+
   it('counts a lapse when a learned card is forgotten', async () => {
     const s = await replay('c1', [
       r('a', 'got_it', '2026-01-01T00:00:00.000Z'),

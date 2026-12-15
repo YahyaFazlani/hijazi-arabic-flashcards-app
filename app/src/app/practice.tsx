@@ -9,12 +9,13 @@ import { useKilma, usePractice } from '../KilmaProvider';
 import { AnswerBar } from '../ui/AnswerBar';
 import { BackLink, Icon, OutlineButton, PrimaryButton, Screen, TopBar } from '../ui/components';
 import { Flashcard, SWIPE_DISTANCE } from '../ui/Flashcard';
+import { plural } from '../ui/format';
 import { colors, fonts, radii } from '../ui/theme';
 
 export default function Practice() {
   const { deckId, deckName } = useLocalSearchParams<{ deckId?: string; deckName?: string }>();
   const { dataVersion } = useKilma();
-  const { item, turn, mode, ready, caughtUp, ahead, session, gotIt, forgot, dueLeft, canUndo } = usePractice();
+  const { item, turn, mode, ready, caughtUp, session, finished, left, missed, more, canUndo } = usePractice();
   const card = item?.card ?? null;
   // One showing of a card: a word that comes back for a second try is a new key, dealt face down.
   const cardKey = item ? `${itemKey(item.card.id, item.direction)}#${turn}` : null;
@@ -92,21 +93,34 @@ export default function Practice() {
 
         <DirectionPicker mode={mode} onChange={(m) => { setFlippedKey(null); setChecked(null); x.set(0); session.setMode(m); }} />
 
-        {ready && (card || caughtUp) ? (
-          <View style={s.tally} accessibilityLabel={`${forgot} forgot, ${gotIt} got it, ${dueLeft} due`}>
-            <Text style={[s.tallyNum, { color: colors.errorText }]}>{forgot} <Text style={s.tallyLabel}>Forgot</Text></Text>
-            <Text style={s.tallyDue}>{dueLeft === 0 ? 'All caught up' : `${dueLeft} due`}</Text>
-            <Text style={[s.tallyNum, { color: colors.accent }]}><Text style={s.tallyLabel}>Got it</Text> {gotIt}</Text>
+        {card ? (
+          <View
+            accessible
+            accessibilityRole="progressbar"
+            accessibilityLabel={`${finished} done, ${left} left`}
+            style={s.progress}
+          >
+            <View style={s.track}>
+              <View style={[s.fill, { width: `${(finished / (finished + left)) * 100}%` }]} />
+            </View>
+            <Text style={s.leftText}>{left} left</Text>
           </View>
         ) : null}
 
         {ready && caughtUp ? (
           <View style={s.empty}>
-            <Text style={s.emptyTitle}>All caught up</Text>
+            <Text style={s.emptyTitle}>Done for today</Text>
+            {finished > 0 ? (
+              <Text style={s.emptyBody}>
+                {plural(finished, 'word')} practised{missed > 0 ? `, ${missed} needed another try` : ', all first time'}.
+              </Text>
+            ) : null}
             <Text style={s.emptyBody}>
-              {ahead
-                ? 'You’ve been through every word this session. Come back later for the next reviews.'
-                : 'Nothing else is due right now. Come back later, or keep going with words that aren’t due yet.'}
+              {more === null
+                ? 'You’ve practised every word today. Come back tomorrow.'
+                : more.kind === 'new'
+                  ? 'Come back tomorrow, or learn a few more new words now.'
+                  : 'Come back tomorrow, or get ahead on words that aren’t due yet.'}
             </Text>
           </View>
         ) : ready && !card ? (
@@ -148,7 +162,11 @@ export default function Practice() {
         {card && flipped ? (
           <View style={s.actions}>
             {result ? (
-              <PrimaryButton label="Next card" onPress={() => grade(result.correct ? 'got_it' : 'forgot')} style={{ flex: 1 }} />
+              <>
+                {/* The offline check can't know every synonym, so the person has the last word. */}
+                {result.correct ? null : <OutlineButton label="I was right" onPress={() => grade('got_it')} style={{ flex: 1 }} />}
+                <PrimaryButton label="Next card" onPress={() => grade(result.correct ? 'got_it' : 'forgot')} style={{ flex: 1 }} />
+              </>
             ) : (
               <>
                 <OutlineButton label="Forgot" onPress={() => grade('forgot')} style={{ flex: 1 }} />
@@ -156,9 +174,13 @@ export default function Practice() {
               </>
             )}
           </View>
-        ) : ready && caughtUp && !ahead ? (
+        ) : ready && caughtUp && more ? (
           <View style={s.actions}>
-            <PrimaryButton label="Keep going" onPress={() => session.practiceAhead()} style={{ flex: 1 }} />
+            <PrimaryButton
+              label={more.kind === 'new' ? `Learn ${more.count} more` : `Practise ${more.count} ahead`}
+              onPress={() => session.keepGoing()}
+              style={{ flex: 1 }}
+            />
           </View>
         ) : null}
       </KeyboardAvoidingView>
@@ -206,10 +228,10 @@ const s = StyleSheet.create({
   segmentTextOn: { color: colors.text, fontFamily: fonts.semibold },
   undo: { height: 44, flexDirection: 'row', alignItems: 'center', gap: 6 },
   undoText: { color: colors.textMuted, fontFamily: fonts.regular, fontSize: 15 },
-  tally: { marginTop: 8, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  tallyNum: { fontFamily: fonts.semibold, fontSize: 15 },
-  tallyLabel: { fontFamily: fonts.regular, fontSize: 13, color: colors.textMuted },
-  tallyDue: { color: colors.textFaint, fontFamily: fonts.regular, fontSize: 13 },
+  progress: { marginTop: 12, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  track: { flex: 1, height: 6, borderRadius: 3, backgroundColor: colors.border, overflow: 'hidden' },
+  fill: { height: '100%', borderRadius: 3, backgroundColor: colors.accent },
+  leftText: { color: colors.textMuted, fontFamily: fonts.regular, fontSize: 13 },
   empty: {
     flex: 1, marginTop: 20, gap: 10, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface,
     borderRadius: radii.card, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24,

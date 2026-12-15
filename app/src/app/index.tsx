@@ -1,20 +1,25 @@
-import { Link, router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { Link, router, useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import type { DeckSummary } from '../data/localStore';
+import type { TodaySummary } from '../data/localStore';
 import { useKilma, usePractice } from '../KilmaProvider';
 import { Arabic, Icon, Screen, styles as ui } from '../ui/components';
-import { plural } from '../ui/format';
+import { describeToday, plural } from '../ui/format';
 import { colors, fonts, radii } from '../ui/theme';
 
 export default function Home() {
   const { store, dataVersion } = useKilma();
   // Due counts follow the direction chosen on the practice screen.
   const { mode } = usePractice();
-  const [decks, setDecks] = useState<DeckSummary[]>([]);
+  const [today, setToday] = useState<TodaySummary | null>(null);
 
-  useEffect(() => { store.deckSummaries(mode).then(setDecks); }, [store, dataVersion, mode]);
-  const totalDue = decks.reduce((n, d) => n + d.due, 0);
+  // Recounts on every return to Home: practice changes the counts without waiting for a sync.
+  useFocusEffect(useCallback(() => {
+    store.todaySummary(mode).then(setToday);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- dataVersion says the store's contents changed
+  }, [store, dataVersion, mode]));
+  const decks = today?.decks ?? [];
+  const left = today ? describeToday(today.total) : '';
 
   return (
     <Screen>
@@ -50,7 +55,7 @@ export default function Home() {
           <View style={{ gap: 4 }}>
             <Text style={s.yallaTitle}>Practice all</Text>
             <Text style={s.yallaSub}>
-              {decks.length === 0 ? 'Due cards from every deck' : totalDue > 0 ? `${totalDue} due from every deck` : 'All caught up. Keep going anyway'}
+              {decks.length === 0 ? 'Today’s words from every deck' : left || 'Done for today. Keep going anyway'}
             </Text>
           </View>
           <Icon name="arrow.right" size={26} color={colors.onAccent} />
@@ -62,18 +67,20 @@ export default function Home() {
         {decks.length === 0 ? (
           <Text style={s.empty}>No decks yet. Ask ChatGPT to add words to Kilma, or add one from Your words.</Text>
         ) : (
-          decks.map(({ deck, words, due }) => (
+          decks.map(({ deck, words, ...counts }) => {
+            const toDo = describeToday(counts);
+            return (
             <View key={deck.id} style={s.deckRow}>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={`Practise ${deck.name}, ${plural(words, 'word')}, ${due} due`}
+                accessibilityLabel={`Practise ${deck.name}, ${plural(words, 'word')}, ${toDo || 'done for today'}`}
                 onPress={() => router.push({ pathname: '/practice', params: { deckId: deck.id, deckName: deck.name } })}
                 style={({ pressed }) => [s.deckMain, pressed && { opacity: 0.7 }]}
               >
                 <Text style={s.deckName} numberOfLines={1}>{deck.name}</Text>
                 <Text style={s.deckMeta}>
                   {plural(words, 'word')}
-                  {due > 0 ? <Text style={{ color: colors.accent }}> · {due} due</Text> : null}
+                  {toDo ? <Text style={{ color: colors.accent }}> · {toDo}</Text> : null}
                 </Text>
               </Pressable>
               <Pressable
@@ -86,7 +93,8 @@ export default function Home() {
                 <Icon name="ellipsis" size={18} color={colors.textMuted} />
               </Pressable>
             </View>
-          ))
+            );
+          })
         )}
       </ScrollView>
     </Screen>

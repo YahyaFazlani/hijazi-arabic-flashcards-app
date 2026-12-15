@@ -1,5 +1,5 @@
 import {
-  acceptedAnswersFor, arabicKey, emptyState, isDue, itemKey, replay, studyItems,
+  acceptedAnswersFor, arabicKey, emptyState, itemKey, planToday, replay, studyItems,
   type Card, type CardState, type Deck, type Direction, type Grade, type PracticeMode, type Review,
 } from '@kilma/core';
 import type { SQLiteDatabase } from 'expo-sqlite';
@@ -13,7 +13,8 @@ interface CardRow {
 interface ReviewRow { id: string; card_id: string; direction: string; grade: string; reviewed_at: string; source: string }
 interface StateRow {
   card_id: string; direction: string; due: string | null; stability: number; stability_fast: number;
-  difficulty: number; reps: number; lapses: number; last_review: string | null;
+  difficulty: number; reps: number; lapses: number;
+  first_review: string | null; last_review: string | null;
 }
 
 type Db = Pick<SQLiteDatabase, 'runAsync' | 'getFirstAsync' | 'getAllAsync'>;
@@ -29,7 +30,8 @@ const toReview = (r: ReviewRow): Review => ({
 });
 const toState = (r: StateRow): CardState => ({
   cardId: r.card_id, direction: r.direction as Direction, due: r.due, stability: r.stability, stabilityFast: r.stability_fast,
-  difficulty: r.difficulty, reps: r.reps, lapses: r.lapses, lastReview: r.last_review,
+  difficulty: r.difficulty, reps: r.reps, lapses: r.lapses,
+  firstReview: r.first_review, lastReview: r.last_review,
 });
 const BOTH_WAYS: Direction[] = ['ar_en', 'en_ar'];
 const PRACTICE_MODE_KEY = 'practice_mode';
@@ -62,7 +64,11 @@ export interface WordFields {
 
 export type DeletableTable = 'decks' | 'cards' | 'reviews';
 export interface Tombstone { tableName: DeletableTable; rowId: string }
-export interface DeckSummary { deck: Deck; words: number; due: number }
+/** What's left to practise today: words due for review, and new ones within the daily limit. */
+export interface TodayCounts { review: number; fresh: number }
+export interface DeckSummary extends TodayCounts { deck: Deck; words: number }
+/** `total` isn't the sum of the decks: they share one daily limit on new words. */
+export interface TodaySummary { total: TodayCounts; decks: DeckSummary[] }
 
 /**
  * The phone's full copy of the deck. Everything the UI shows reads from here, so practice never
@@ -105,14 +111,20 @@ export class LocalStore {
     return row ? toState(row) : emptyState(cardId, direction);
   }
 
-  /** Each deck with its word count and how many cards are new or due now in the given practice mode. */
-  async deckSummaries(mode: PracticeMode, now: Date = new Date()): Promise<DeckSummary[]> {
+  /** What's left to practise today in the given practice mode, overall and per deck. */
+  async todaySummary(mode: PracticeMode, now: Date = new Date()): Promise<TodaySummary> {
     const [decks, cards, states] = await Promise.all([this.decks(), this.cards(), this.states()]);
-    return decks.map((deck) => {
-      const inDeck = cards.filter((c) => c.deckId === deck.id);
-      const due = studyItems(inDeck, mode).filter((i) => isDue(states.get(itemKey(i.card.id, i.direction)), now));
-      return { deck, words: inDeck.length, due: due.length };
-    });
+    const countsOf = (some: Card[]): TodayCounts => {
+      const { reviews, fresh } = planToday(studyItems(some, mode), states, now);
+      return { review: reviews.length, fresh: fresh.length };
+    };
+    return {
+      total: countsOf(cards),
+      decks: decks.map((deck) => {
+        const inDeck = cards.filter((c) => c.deckId === deck.id);
+        return { deck, words: inDeck.length, ...countsOf(inDeck) };
+      }),
+    };
   }
 
   /** Which way practice asks, as last chosen on this phone. */
@@ -443,12 +455,13 @@ export class LocalStore {
       return state;
     }
     await db.runAsync(
-      `INSERT INTO card_state (card_id, direction, due, stability, stability_fast, difficulty, reps, lapses, last_review)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO card_state (card_id, direction, due, stability, stability_fast, difficulty, reps, lapses, first_review, last_review)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(card_id, direction) DO UPDATE SET due = excluded.due, stability = excluded.stability,
          stability_fast = excluded.stability_fast, difficulty = excluded.difficulty, reps = excluded.reps,
-         lapses = excluded.lapses, last_review = excluded.last_review`,
-      state.cardId, direction, state.due, state.stability, state.stabilityFast, state.difficulty, state.reps, state.lapses, state.lastReview,
+         lapses = excluded.lapses, first_review = excluded.first_review, last_review = excluded.last_review`,
+      state.cardId, direction, state.due, state.stability, state.stabilityFast, state.difficulty, state.reps, state.lapses,
+      state.firstReview, state.lastReview,
     );
     return state;
   }
