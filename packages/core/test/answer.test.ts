@@ -55,6 +55,16 @@ describe('checkArabicAnswer', () => {
     expect(checkArabicAnswer('ايش تبغى؟', 'إيش تبغى')).toBe(true);
     expect(checkArabicAnswer('masaht at-tawla', 'مسحت الطاولة.', 'masaḥt aṭ-ṭāwla.')).toBe(true);
   });
+  it('ignores differences you cannot see: direction marks, zero-width joiners, Quranic marks, Persian letter codes', () => {
+    const card = 'كبّيت القهوة.';
+    for (const hidden of ['‏', '‎', '؜', '‌', '‍', '⁨', '﻿', 'ۡ']) {
+      expect(checkArabicAnswer(`كبيت${hidden} القهوة`, card)).toBe(true);
+      expect(checkArabicAnswer('كبيت القهوة', `${hidden}${card}${hidden}`)).toBe(true);
+    }
+    expect(checkArabicAnswer('کبیت القهوة', card)).toBe(true);
+    expect(checkArabicAnswer('شربت القهوة', card)).toBe(false);
+    expect(checkArabicAnswer('‏', card)).toBe(false);
+  });
   it('accepts letters people often type plainly: hamza seats, alif maqsura, ta marbuta', () => {
     expect(checkArabicAnswer('اتوقع', 'أَتوقع', 'atwagga‘')).toBe(true);
     expect(checkArabicAnswer('على', 'علي')).toBe(true);

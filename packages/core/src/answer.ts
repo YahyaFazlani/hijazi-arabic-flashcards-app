@@ -72,13 +72,16 @@ const plainLatin = (text: string): string =>
 /**
  * Arabic for comparing a typed answer: no diacritics, punctuation or spaces, and the letters phone keyboards and
  * casual spelling swap freely folded together (أ إ آ ٱ → ا, ى → ي, ة → ه, ؤ → و, ئ → ي).
+ * Invisible characters (direction marks, zero-width joiners) that keyboards, dictation and pasted text add are
+ * dropped, and lookalike letters (Persian ی and ک, joined presentation forms) count as the Arabic ones.
  * Looser than arabicKey on purpose: that one decides whether two words are the same entry.
  */
 const plainArabic = (text: string): string =>
-  arabicKey(text)
-    .replace(/[\p{P}\p{S}\s]/gu, '')
+  arabicKey(text.normalize('NFKC'))
+    .replace(/[\p{P}\p{S}\p{M}\p{Cf}\s]/gu, '')
     .replace(/[أإآٱ]/g, 'ا')
-    .replace(/ى/g, 'ي')
+    .replace(/[ى\u06CC]/g, 'ي')
+    .replace(/\u06A9/g, 'ك')
     .replace(/ة/g, 'ه')
     .replace(/ؤ/g, 'و')
     .replace(/ئ/g, 'ي');
