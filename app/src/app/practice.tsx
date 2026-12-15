@@ -1,11 +1,12 @@
-import { itemKey, type Grade, type PracticeMode } from '@kilma/core';
+import { checkAnswer, checkArabicAnswer, itemKey, type Grade, type PracticeMode } from '@kilma/core';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Keyboard, KeyboardAvoidingView, Pressable, StyleSheet, Text, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { interpolate, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { useKilma, usePractice } from '../KilmaProvider';
+import { AnswerBar } from '../ui/AnswerBar';
 import { BackLink, Icon, OutlineButton, PrimaryButton, Screen, TopBar } from '../ui/components';
 import { Flashcard, SWIPE_DISTANCE } from '../ui/Flashcard';
 import { colors, fonts, radii } from '../ui/theme';
@@ -13,12 +14,17 @@ import { colors, fonts, radii } from '../ui/theme';
 export default function Practice() {
   const { deckId, deckName } = useLocalSearchParams<{ deckId?: string; deckName?: string }>();
   const { dataVersion } = useKilma();
-  const { item, mode, ready, session, gotIt, forgot, dueLeft, canUndo } = usePractice();
+  const { item, turn, mode, ready, caughtUp, ahead, session, gotIt, forgot, dueLeft, canUndo } = usePractice();
   const card = item?.card ?? null;
-  const cardKey = item ? itemKey(item.card.id, item.direction) : null;
+  // One showing of a card: a word that comes back for a second try is a new key, dealt face down.
+  const cardKey = item ? `${itemKey(item.card.id, item.direction)}#${turn}` : null;
   // Flip state belongs to one card, so a new card always starts face down.
   const [flippedKey, setFlippedKey] = useState<string | null>(null);
   const flipped = cardKey !== null && flippedKey === cardKey;
+  // A typed or spoken answer, checked offline. Like flipping, it belongs to one card.
+  const [checked, setChecked] = useState<{ key: string; correct: boolean } | null>(null);
+  const result = checked !== null && checked.key === cardKey ? checked : null;
+  const answerInArabic = item?.direction === 'en_ar';
   const x = useSharedValue(0);
 
   useEffect(() => { session.start(deckId ?? null); }, [session, deckId]);
@@ -34,14 +40,26 @@ export default function Practice() {
     session.grade(g).finally(() => x.set(0));
   };
 
+  const check = (answer: string) => {
+    if (!card || !cardKey || result || !answer.trim()) return;
+    const correct = answerInArabic
+      ? checkArabicAnswer(answer, card.arabic, card.translit)
+      : checkAnswer(answer, card.acceptedAnswers.length ? card.acceptedAnswers : [card.english]);
+    Keyboard.dismiss();
+    setChecked({ key: cardKey, correct });
+    setFlippedKey(cardKey);
+  };
+
   const undo = () => {
     setFlippedKey(null);
+    setChecked(null);
     x.set(0);
     session.undo();
   };
 
   const pan = usePanGesture({
-    enabled: flipped,
+    // After a typed answer the result decides the grade, so swiping is off.
+    enabled: flipped && !result,
     activeOffsetX: [-12, 12],
     onUpdate: (e) => { x.set(e.translationX); },
     onDeactivate: (e) => {
@@ -60,76 +78,90 @@ export default function Practice() {
 
   return (
     <Screen>
-      <TopBar
-        left={<BackLink label="Home" onPress={() => router.back()} />}
-        title={deckName ?? 'All words'}
-        right={canUndo ? (
-          <Pressable accessibilityRole="button" accessibilityLabel="Undo last card" hitSlop={12} onPress={undo} style={s.undo}>
-            <Icon name="arrow.uturn.backward" size={16} color={colors.textMuted} />
-            <Text style={s.undoText}>Undo</Text>
-          </Pressable>
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+        <TopBar
+          left={<BackLink label="Home" onPress={() => router.back()} />}
+          title={deckName ?? 'All words'}
+          right={canUndo ? (
+            <Pressable accessibilityRole="button" accessibilityLabel="Undo last card" hitSlop={12} onPress={undo} style={s.undo}>
+              <Icon name="arrow.uturn.backward" size={16} color={colors.textMuted} />
+              <Text style={s.undoText}>Undo</Text>
+            </Pressable>
+          ) : null}
+        />
+
+        <DirectionPicker mode={mode} onChange={(m) => { setFlippedKey(null); setChecked(null); x.set(0); session.setMode(m); }} />
+
+        {ready && (card || caughtUp) ? (
+          <View style={s.tally} accessibilityLabel={`${forgot} forgot, ${gotIt} got it, ${dueLeft} due`}>
+            <Text style={[s.tallyNum, { color: colors.errorText }]}>{forgot} <Text style={s.tallyLabel}>Forgot</Text></Text>
+            <Text style={s.tallyDue}>{dueLeft === 0 ? 'All caught up' : `${dueLeft} due`}</Text>
+            <Text style={[s.tallyNum, { color: colors.accent }]}><Text style={s.tallyLabel}>Got it</Text> {gotIt}</Text>
+          </View>
         ) : null}
-      />
 
-      <DirectionPicker mode={mode} onChange={(m) => { setFlippedKey(null); x.set(0); session.setMode(m); }} />
-
-      {ready && card ? (
-        <View style={s.tally} accessibilityLabel={`${forgot} forgot, ${gotIt} got it, ${dueLeft} due`}>
-          <Text style={[s.tallyNum, { color: colors.errorText }]}>{forgot} <Text style={s.tallyLabel}>Forgot</Text></Text>
-          <Text style={s.tallyDue}>{dueLeft === 0 ? 'All caught up' : `${dueLeft} due`}</Text>
-          <Text style={[s.tallyNum, { color: colors.accent }]}><Text style={s.tallyLabel}>Got it</Text> {gotIt}</Text>
-        </View>
-      ) : null}
-
-      {ready && !card ? (
-        <View style={s.empty}>
-          <Text style={s.emptyTitle}>No words yet</Text>
-          <Text style={s.emptyBody}>Ask ChatGPT to add some Hijazi words to Kilma, or add one from Your words.</Text>
-        </View>
-      ) : card ? (
-        <GestureDetector gesture={pan}>
-          <Animated.View style={[{ flex: 1, marginTop: 12 }, dragStyle]}>
-            <Flashcard
-              key={cardKey}
-              card={card}
-              direction={item?.direction}
-              flipped={flipped}
-              onFlip={() => setFlippedKey(flipped ? null : cardKey)}
-              dragX={x}
-            />
-          </Animated.View>
-        </GestureDetector>
-      ) : <View style={{ flex: 1 }} />}
-
-      <View style={s.actions}>
-        {card && flipped ? (
-          <>
-            <OutlineButton label="Forgot" onPress={() => grade('forgot')} style={{ flex: 1 }} />
-            <PrimaryButton label="Got it" onPress={() => grade('got_it')} style={{ flex: 1 }} />
-          </>
+        {ready && caughtUp ? (
+          <View style={s.empty}>
+            <Text style={s.emptyTitle}>All caught up</Text>
+            <Text style={s.emptyBody}>
+              {ahead
+                ? 'You’ve been through every word this session. Come back later for the next reviews.'
+                : 'Nothing else is due right now. Come back later, or keep going with words that aren’t due yet.'}
+            </Text>
+          </View>
+        ) : ready && !card ? (
+          <View style={s.empty}>
+            <Text style={s.emptyTitle}>No words yet</Text>
+            <Text style={s.emptyBody}>Ask ChatGPT to add some Hijazi words to Kilma, or add one from Your words.</Text>
+          </View>
         ) : card ? (
-          <>
-            <OutlineButton
-              accessibilityLabel={item?.direction === 'en_ar' ? 'Type the Hijazi word' : 'Type the meaning'}
-              onPress={() => router.push({ pathname: '/typed', params: { mode: 'type' } })}
-              style={[s.ghost, { flex: 1 }]}
-            >
-              <Icon name="keyboard" size={20} />
-              <Text style={s.ghostText}>Type it</Text>
-            </OutlineButton>
-            {/* Speech is recognised in English only, so it's offered when the answer is English. */}
-            {item?.direction === 'ar_en' ? (
-              <OutlineButton
-                accessibilityLabel="Say the meaning"
-                onPress={() => router.push({ pathname: '/typed', params: { mode: 'say' } })}
-                style={[s.ghost, { width: 64 }]}
-              >
-                <Icon name="mic" size={20} />
-              </OutlineButton>
-            ) : null}
-          </>
+          <GestureDetector gesture={pan}>
+            <Animated.View style={[{ flex: 1, marginTop: 12 }, dragStyle]}>
+              <Flashcard
+                key={cardKey}
+                card={card}
+                direction={item?.direction}
+                flipped={flipped}
+                onFlip={result ? undefined : () => setFlippedKey(flipped ? null : cardKey)}
+                dragX={x}
+              />
+            </Animated.View>
+          </GestureDetector>
+        ) : <View style={{ flex: 1 }} />}
+
+        {/* Stays up after checking, so what you typed sits next to the answer on the card. */}
+        {card && (!flipped || result) ? (
+          <View style={s.answer}>
+            <AnswerBar key={cardKey} answerInArabic={answerInArabic} locked={result !== null} onCheck={check} />
+          </View>
         ) : null}
-      </View>
+
+        {card && result ? (
+          <View style={[s.result, !result.correct && { backgroundColor: colors.errorBg }]}>
+            <Icon name={result.correct ? 'checkmark' : 'xmark'} size={20} color={result.correct ? colors.accent : colors.errorText} />
+            <Text style={[s.resultTitle, !result.correct && { color: colors.errorText }]}>
+              {result.correct ? 'Got it' : 'Not quite. The answer is on the card.'}
+            </Text>
+          </View>
+        ) : null}
+
+        {card && flipped ? (
+          <View style={s.actions}>
+            {result ? (
+              <PrimaryButton label="Next card" onPress={() => grade(result.correct ? 'got_it' : 'forgot')} style={{ flex: 1 }} />
+            ) : (
+              <>
+                <OutlineButton label="Forgot" onPress={() => grade('forgot')} style={{ flex: 1 }} />
+                <PrimaryButton label="Got it" onPress={() => grade('got_it')} style={{ flex: 1 }} />
+              </>
+            )}
+          </View>
+        ) : ready && caughtUp && !ahead ? (
+          <View style={s.actions}>
+            <PrimaryButton label="Keep going" onPress={() => session.practiceAhead()} style={{ flex: 1 }} />
+          </View>
+        ) : null}
+      </KeyboardAvoidingView>
     </Screen>
   );
 }
@@ -184,7 +216,11 @@ const s = StyleSheet.create({
   },
   emptyTitle: { color: colors.text, fontFamily: fonts.semibold, fontSize: 20 },
   emptyBody: { color: colors.textMuted, fontFamily: fonts.regular, fontSize: 15, lineHeight: 22, textAlign: 'center' },
+  answer: { marginTop: 20 },
   actions: { height: 64, marginTop: 20, flexDirection: 'row', gap: 12 },
-  ghost: { borderColor: colors.border },
-  ghostText: { color: colors.text, fontFamily: fonts.regular, fontSize: 15 },
+  result: {
+    marginTop: 16, borderRadius: 16, backgroundColor: colors.successBg, paddingVertical: 14, paddingHorizontal: 18,
+    flexDirection: 'row', gap: 12, alignItems: 'center',
+  },
+  resultTitle: { color: colors.successText, fontFamily: fonts.semibold, fontSize: 17 },
 });

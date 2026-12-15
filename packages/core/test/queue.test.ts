@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildQueue, isDue, studyItems } from '../src/queue.ts';
+import { buildQueue, isDue, sessionQueue, studyItems, withRetry } from '../src/queue.ts';
 import { emptyState, itemKey } from '../src/scheduling.ts';
 import type { Card, CardState, Direction } from '../src/types.ts';
 
@@ -48,5 +48,44 @@ describe('isDue', () => {
     expect(isDue(emptyState('n'), now)).toBe(true);
     expect(isDue(due('a', '2026-01-10T00:00:00.000Z'), now)).toBe(true);
     expect(isDue(due('b', '2026-03-01T00:00:00.000Z'), now)).toBe(false);
+  });
+});
+
+describe('sessionQueue', () => {
+  const items = (cards: Card[]) => studyItems(cards, 'ar_en');
+  const names = (q: { card: Card }[]) => q.map((i) => i.card.id);
+  const cards = [card('due'), card('new'), card('later')];
+  const states = keyed([due('due', '2026-01-10T00:00:00.000Z'), due('later', '2026-03-01T00:00:00.000Z')]);
+
+  it('shows only due and new items until practising ahead', () => {
+    expect(names(sessionQueue(items(cards), states, now, new Set(), false))).toEqual(['due', 'new']);
+    expect(names(sessionQueue(items(cards), states, now, new Set(), true))).toEqual(['due', 'new', 'later']);
+  });
+
+  it('never brings back items the run is done with, even when practising ahead', () => {
+    const done = new Set([itemKey('due', 'ar_en'), itemKey('later', 'ar_en')]);
+    expect(names(sessionQueue(items(cards), states, now, done, true))).toEqual(['new']);
+  });
+
+  it('is empty once everything due has been answered: the run is caught up', () => {
+    const done = new Set([itemKey('due', 'ar_en'), itemKey('new', 'ar_en')]);
+    expect(sessionQueue(items(cards), states, now, done, false)).toEqual([]);
+  });
+});
+
+describe('withRetry', () => {
+  const q = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((id) => ({ card: card(id), direction: 'ar_en' as const }));
+  const names = (list: { card: Card }[]) => list.map((i) => i.card.id).join('');
+
+  it('puts a forgotten item back after the gap', () => {
+    expect(names(withRetry(q, 1, q[0]!, 3))).toBe('abcdaefg');
+  });
+
+  it('goes to the end when fewer cards remain than the gap', () => {
+    expect(names(withRetry(q.slice(0, 3), 1, q[0]!, 5))).toBe('abca');
+  });
+
+  it('keeps a single later copy', () => {
+    expect(names(withRetry(q, 1, q[4]!, 2))).toBe('abcedfg');
   });
 });

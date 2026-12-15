@@ -70,13 +70,13 @@ const plainLatin = (text: string): string =>
   normalize(text.normalize('NFD').replace(/\p{M}/gu, '').replace(/[ʿʾ'‘’`]/g, '')).replace(/\s+/g, '');
 
 /**
- * Arabic for comparing a typed answer: no diacritics or spaces, and the letters phone keyboards and
+ * Arabic for comparing a typed answer: no diacritics, punctuation or spaces, and the letters phone keyboards and
  * casual spelling swap freely folded together (أ إ آ ٱ → ا, ى → ي, ة → ه, ؤ → و, ئ → ي).
  * Looser than arabicKey on purpose: that one decides whether two words are the same entry.
  */
 const plainArabic = (text: string): string =>
   arabicKey(text)
-    .replace(/\s+/g, '')
+    .replace(/[\p{P}\p{S}\s]/gu, '')
     .replace(/[أإآٱ]/g, 'ا')
     .replace(/ى/g, 'ي')
     .replace(/ة/g, 'ه')

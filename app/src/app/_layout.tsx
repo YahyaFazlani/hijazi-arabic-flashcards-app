@@ -29,7 +29,6 @@ function Navigator() {
       <Stack.Protected guard={session !== null}>
         <Stack.Screen name="index" />
         <Stack.Screen name="practice" />
-        <Stack.Screen name="typed" />
         <Stack.Screen name="words" />
         <Stack.Screen name="settings" />
         <Stack.Screen name="add-word" options={sheet([0.75, 1])} />

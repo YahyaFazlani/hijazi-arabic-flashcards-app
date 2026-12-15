@@ -16,8 +16,8 @@
         "usesNonExemptEncryption": false
       },
       "infoPlist": {
-        "NSSpeechRecognitionUsageDescription": "Kilma checks the meaning you say on your phone, offline.",
-        "NSMicrophoneUsageDescription": "Kilma listens when you tap the mic so you can say a card's meaning.",
+        "NSSpeechRecognitionUsageDescription": "Kilma turns what you say into text to check your answer.",
+        "NSMicrophoneUsageDescription": "Kilma listens while you hold the mic so you can say your answer.",
         "NSPhotoLibraryUsageDescription": "Kilma doesn't use your photos. This is required by a system library the app includes."
       }
     },
@@ -47,8 +47,8 @@
       [
         "expo-speech-recognition",
         {
-          "microphonePermission": "Kilma listens when you tap the mic so you can say a card's meaning.",
-          "speechRecognitionPermission": "Kilma checks the meaning you say on your phone, offline."
+          "microphonePermission": "Kilma listens while you hold the mic so you can say your answer.",
+          "speechRecognitionPermission": "Kilma turns what you say into text to check your answer."
         }
       ]
     ],

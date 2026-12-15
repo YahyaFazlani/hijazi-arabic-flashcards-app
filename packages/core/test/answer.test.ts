@@ -50,6 +50,11 @@ describe('checkArabicAnswer', () => {
     expect(checkArabicAnswer('hungry', 'جوعان', 'jūʿān')).toBe(false);
     expect(checkArabicAnswer('', 'جوعان', '')).toBe(false);
   });
+  it('ignores punctuation on either side, such as a full stop saved with a sentence', () => {
+    expect(checkArabicAnswer('مسحت الطاولة', 'مسحت الطاولة.')).toBe(true);
+    expect(checkArabicAnswer('ايش تبغى؟', 'إيش تبغى')).toBe(true);
+    expect(checkArabicAnswer('masaht at-tawla', 'مسحت الطاولة.', 'masaḥt aṭ-ṭāwla.')).toBe(true);
+  });
   it('accepts letters people often type plainly: hamza seats, alif maqsura, ta marbuta', () => {
     expect(checkArabicAnswer('اتوقع', 'أَتوقع', 'atwagga‘')).toBe(true);
     expect(checkArabicAnswer('على', 'علي')).toBe(true);

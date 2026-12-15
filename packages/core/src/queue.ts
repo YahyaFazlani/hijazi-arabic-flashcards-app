@@ -46,3 +46,35 @@ export function buildQueue(
   }
   return [...mixed, ...fresh, ...later];
 }
+
+/** How many other cards come between a forgotten word and its second try in the same run. */
+export const RETRY_GAP = 5;
+
+/**
+ * What a practice run still has to show: buildQueue's order without the items this run is finished
+ * with (`done`, keyed by itemKey). Not-yet-due items only join when practising ahead, so a run
+ * ends at "all caught up" instead of cycling back to words that were just answered.
+ */
+export function sessionQueue(
+  items: readonly StudyItem[],
+  states: ReadonlyMap<string, CardState>,
+  now: Date,
+  done: ReadonlySet<string>,
+  ahead: boolean,
+): StudyItem[] {
+  return buildQueue(items, states, now).filter((i) => {
+    const key = itemKey(i.card.id, i.direction);
+    return !done.has(key) && (ahead || isDue(states.get(key), now));
+  });
+}
+
+/**
+ * Puts a forgotten item back into the queue `gap` cards after position `from`, or at the end when
+ * fewer remain. Any later copy of it is dropped so it comes back exactly once.
+ */
+export function withRetry(queue: readonly StudyItem[], from: number, item: StudyItem, gap = RETRY_GAP): StudyItem[] {
+  const key = itemKey(item.card.id, item.direction);
+  const head = queue.slice(0, from);
+  const rest = queue.slice(from).filter((i) => itemKey(i.card.id, i.direction) !== key);
+  return [...head, ...rest.slice(0, gap), item, ...rest.slice(gap)];
+}
