@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { KeyboardAvoidingView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, StyleSheet, Text, TextInput } from 'react-native';
 import { supabase } from '../sync/supabase';
-import { Arabic, PrimaryButton, Screen } from '../ui/components';
+import { Logo, PrimaryButton, Screen } from '../ui/components';
 import { colors, fonts, radii } from '../ui/theme';
 
 /** One-time sign-in so the phone and ChatGPT share the same deck. Not in the design; kept minimal. */
@@ -22,8 +22,8 @@ export default function SignIn() {
   return (
     <Screen>
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1, justifyContent: 'center', gap: 14 }}>
-        <View style={s.logo}><Arabic size={44} color={colors.onAccent} style={{ lineHeight: 76 }}>ك</Arabic></View>
-        <Text style={s.title}>Sign in to Kilma</Text>
+        <Logo size={76} style={{ marginBottom: 8 }} />
+        <Text style={s.title}>Sign in to Shwaya</Text>
         <Text style={s.sub}>Once, so your phone and ChatGPT share the same words.</Text>
         <TextInput
           style={s.input} placeholder="Email" placeholderTextColor={colors.textFaint} autoCapitalize="none"
@@ -41,7 +41,6 @@ export default function SignIn() {
 }
 
 const s = StyleSheet.create({
-  logo: { width: 76, height: 76, borderRadius: 20, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
   title: { color: colors.text, fontFamily: fonts.semibold, fontSize: 28 },
   sub: { color: colors.textMuted, fontFamily: fonts.regular, fontSize: 15, marginBottom: 10 },
   input: { height: 56, borderRadius: radii.field, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, color: colors.text, fontFamily: fonts.regular, fontSize: 17, paddingHorizontal: 16 },

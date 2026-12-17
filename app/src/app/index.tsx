@@ -3,7 +3,7 @@ import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { TodaySummary } from '../data/localStore';
 import { useKilma, usePractice } from '../KilmaProvider';
-import { Arabic, Icon, Screen, styles as ui } from '../ui/components';
+import { Arabic, Icon, Logo, Screen, styles as ui } from '../ui/components';
 import { describeToday, plural } from '../ui/format';
 import { colors, fonts, radii } from '../ui/theme';
 
@@ -25,10 +25,8 @@ export default function Home() {
     <Screen>
       <View style={s.header}>
         <View style={s.brand}>
-          <View style={s.logo} accessible={false}>
-            <Arabic size={22} color={colors.onAccent} style={{ lineHeight: 34 }}>ك</Arabic>
-          </View>
-          <Text style={s.brandName}>Kilma</Text>
+          <Logo size={34} />
+          <Text style={s.brandName}>Shwaya</Text>
         </View>
         <View style={s.headerActions}>
           <Link href="/words" asChild>
@@ -65,7 +63,7 @@ export default function Home() {
       <Text style={[ui.label, { marginTop: 36 }]}>Decks</Text>
       <ScrollView style={{ marginTop: 6 }} contentContainerStyle={{ paddingBottom: 16 }}>
         {decks.length === 0 ? (
-          <Text style={s.empty}>No decks yet. Ask ChatGPT to add words to Kilma, or add one from Your words.</Text>
+          <Text style={s.empty}>No decks yet. Ask ChatGPT to add words to Shwaya, or add one from Your words.</Text>
         ) : (
           decks.map(({ deck, words, ...counts }) => {
             const toDo = describeToday(counts);
@@ -104,7 +102,6 @@ export default function Home() {
 const s = StyleSheet.create({
   header: { height: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   brand: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  logo: { width: 34, height: 34, borderRadius: radii.tile, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' },
   brandName: { color: colors.text, fontFamily: fonts.semibold, fontSize: 20, letterSpacing: -0.2 },
   headerActions: { flexDirection: 'row' },
   menu: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },

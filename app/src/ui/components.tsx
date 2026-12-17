@@ -1,3 +1,4 @@
+import { Image, type ImageStyle } from 'expo-image';
 import { SymbolView, type SFSymbol } from 'expo-symbols';
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View, type PressableProps, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
@@ -31,15 +32,29 @@ export function BackLink({ label, onPress }: { label: string; onPress: () => voi
   );
 }
 
+/** Noto Kufi Arabic's own line height. Anything shorter cuts off hamzas and vowel marks on iOS. */
+const ARABIC_LINE_HEIGHT = 1.9;
+
 export function Arabic({ children, size, color = colors.text, style }: {
   children: ReactNode; size: number; color?: string; style?: StyleProp<TextStyle>;
 }) {
   return (
     <Text
-      style={[{ fontFamily: fonts.arabic, fontSize: size, lineHeight: size * 1.45, color, writingDirection: 'rtl' }, style]}
+      style={[{ fontFamily: fonts.arabic, fontSize: size, lineHeight: size * ARABIC_LINE_HEIGHT, color, writingDirection: 'rtl' }, style]}
     >
       {children}
     </Text>
+  );
+}
+
+/** The app icon as a rounded tile. Decorative: the app's name always sits beside it. */
+export function Logo({ size, style }: { size: number; style?: StyleProp<ImageStyle> }) {
+  return (
+    <Image
+      source={require('../../assets/images/icon.png')}
+      accessible={false}
+      style={[{ width: size, height: size, borderRadius: size * 0.225 }, style]}
+    />
   );
 }
 
