@@ -3,8 +3,8 @@
   "version": "1.0.0",
   "main": "expo-router/entry",
   "dependencies": {
-    "@expo-google-fonts/inter": "^0.4.3",
-    "@expo-google-fonts/noto-naskh-arabic": "^0.4.5",
+    "@expo-google-fonts/manrope": "^0.4.3",
+    "@expo-google-fonts/noto-kufi-arabic": "^0.4.3",
     "@expo/ui": "~58.1.2",
     "@kilma/core": "*",
     "@react-native-async-storage/async-storage": "2.2.0",

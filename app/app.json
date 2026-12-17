@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Kilma",
+    "name": "Shwaya",
     "slug": "kilma",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -16,14 +16,14 @@
         "usesNonExemptEncryption": false
       },
       "infoPlist": {
-        "NSSpeechRecognitionUsageDescription": "Kilma turns what you say into text to check your answer.",
-        "NSMicrophoneUsageDescription": "Kilma listens while you hold the mic so you can say your answer.",
-        "NSPhotoLibraryUsageDescription": "Kilma doesn't use your photos. This is required by a system library the app includes."
+        "NSSpeechRecognitionUsageDescription": "Shwaya turns what you say into text to check your answer.",
+        "NSMicrophoneUsageDescription": "Shwaya listens while you hold the mic so you can say your answer.",
+        "NSPhotoLibraryUsageDescription": "Shwaya doesn't use your photos. This is required by a system library the app includes."
       }
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#F2C27B",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
@@ -38,7 +38,7 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#14161A",
+          "backgroundColor": "#1A1714",
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 76
         }
@@ -47,8 +47,8 @@
       [
         "expo-speech-recognition",
         {
-          "microphonePermission": "Kilma listens while you hold the mic so you can say your answer.",
-          "speechRecognitionPermission": "Kilma turns what you say into text to check your answer."
+          "microphonePermission": "Shwaya listens while you hold the mic so you can say your answer.",
+          "speechRecognitionPermission": "Shwaya turns what you say into text to check your answer."
         }
       ]
     ],
@@ -56,7 +56,7 @@
       "typedRoutes": true,
       "reactCompiler": true
     },
-    "backgroundColor": "#14161A",
+    "backgroundColor": "#1A1714",
     "owner": "yahyafazlanis-team",
     "extra": {
       "router": {

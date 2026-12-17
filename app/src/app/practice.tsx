@@ -126,7 +126,7 @@ export default function Practice() {
         ) : ready && !card ? (
           <View style={s.empty}>
             <Text style={s.emptyTitle}>No words yet</Text>
-            <Text style={s.emptyBody}>Ask ChatGPT to add some Hijazi words to Kilma, or add one from Your words.</Text>
+            <Text style={s.emptyBody}>Ask ChatGPT to add some Hijazi words to Shwaya, or add one from Your words.</Text>
           </View>
         ) : card ? (
           <GestureDetector gesture={pan}>

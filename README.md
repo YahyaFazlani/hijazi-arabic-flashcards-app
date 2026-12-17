@@ -1,6 +1,8 @@
-# Kilma
+# Shwaya
 
 A Hijazi Arabic flashcard app: open it, tap **Yalla** and work through today's words. FSRS schedules cards behind the scenes. Words come in from ChatGPT through an MCP server. See the Kilma PRD and the "Hijazi flashcards, simple" design.
+
+The app was first called Kilma. The bundle id, slug, URL scheme, local database and package names still say `kilma`: changing them would break EAS and TestFlight or lose the words saved on the phone. The ChatGPT connector also still goes by Kilma.
 
 ## Why it's built this way
 
