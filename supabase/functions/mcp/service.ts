@@ -140,7 +140,7 @@ export class KilmaService {
     if (update.arabic !== undefined && update.arabic.trim() !== card.arabic) {
       const key = arabicKey(update.arabic);
       const clash = await this.repo.cardIdByArabicKey(key);
-      if (clash && clash !== card.id) throw new KilmaError(`${update.arabic.trim()} is already in Kilma as another word.`);
+      if (clash && clash !== card.id) throw new KilmaError(`${update.arabic.trim()} is already in Shwaya as another word.`);
       patch.arabic = update.arabic.trim();
       patch.arabicKey = key;
     }

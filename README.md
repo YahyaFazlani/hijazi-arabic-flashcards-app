@@ -2,7 +2,7 @@
 
 A Hijazi Arabic flashcard app: open it, tap **Yalla** and work through today's words. FSRS schedules cards behind the scenes. Words come in from ChatGPT through an MCP server. See the Kilma PRD and the "Hijazi flashcards, simple" design.
 
-The app was first called Kilma. The bundle id, slug, URL scheme, local database and package names still say `kilma`: changing them would break EAS and TestFlight or lose the words saved on the phone. The ChatGPT connector also still goes by Kilma.
+The app was first called Kilma. The bundle id, slug, URL scheme, local database and package names still say `kilma`: changing them would break EAS and TestFlight or lose the words saved on the phone.
 
 ## Why it's built this way
 
@@ -92,9 +92,9 @@ cd app && npx tsc --noEmit && npx expo lint
 
 1. In ChatGPT, open Settings → Apps & Connectors → Advanced and turn on Developer mode.
 2. Create a connector:
-   - Name: **Kilma**.
+   - Name: **Shwaya**.
    - URL: `https://<ref>.supabase.co/functions/v1/mcp/<MCP_SECRET_TOKEN>`.
    - Authentication: **No authentication**. The token in the URL is the secret, so treat the URL like a password.
-3. Try "Move جوعان to my Feelings deck", "Delete the Family deck", or "Add these 5 words to my Food and ordering deck: …" or "Which Kilma words do I keep forgetting? Quiz me and log the results."
+3. Try "Move جوعان to my Feelings deck", "Delete the Family deck", or "Add these 5 words to my Food and ordering deck: …" or "Which Shwaya words do I keep forgetting? Quiz me and log the results."
 
 Tools: `add_words`, `list_words`, `list_decks`, `update_word`, `delete_words`, `rename_deck`, `delete_deck`, `get_progress`, `log_reviews`. The delete tools are marked destructive, so ChatGPT asks before using them. `log_reviews` takes a `direction` (`ar_en` by default, `en_ar` for English → Arabic quizzes), and `get_progress` and `list_decks` report each direction separately.
