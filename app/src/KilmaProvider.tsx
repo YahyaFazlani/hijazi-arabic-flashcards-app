@@ -5,8 +5,11 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 import { LocalStore } from './data/localStore';
+import { deleteAllPictures, pictureFiles } from './data/pictureFiles';
 import { PracticeSession, type PracticeSnapshot } from './practice/practiceSession';
 import { Debounced } from './sync/debounce';
+import { SupabasePictureRemote } from './sync/pictureRemote';
+import { PictureSync } from './sync/pictureSync';
 import { supabase } from './sync/supabase';
 import { SyncEngine } from './sync/syncEngine';
 
@@ -33,6 +36,7 @@ export function KilmaProvider({ children }: { children: ReactNode }) {
   const db = useSQLiteContext();
   const store = useMemo(() => new LocalStore(db, randomUUID), [db]);
   const engine = useMemo(() => new SyncEngine(store, supabase), [store]);
+  const pictures = useMemo(() => new PictureSync(store, pictureFiles, new SupabasePictureRemote(supabase)), [store]);
   const [dataVersion, setDataVersion] = useState(0);
   const [session, setSession] = useState<Session | null>(null);
   const [authReady, setAuthReady] = useState(false);
@@ -40,25 +44,36 @@ export function KilmaProvider({ children }: { children: ReactNode }) {
   const [localReady, setLocalReady] = useState(false);
   const dataChanged = useCallback(() => setDataVersion((v) => v + 1), []);
 
+  // Words first and on their own, so a slow picture never holds up a review. Pictures follow once words are in,
+  // and a picture failure only waits for the next sync: it doesn't mean the words didn't make it.
+  const syncAll = useCallback(
+    () => engine.sync()
+      .then((pulled) => { if (pulled) dataChanged(); })
+      .then(() => pictures.sync().catch((e: unknown) => { console.log('pictures skipped', e); return false; }))
+      .then((arrived) => { if (arrived) dataChanged(); }),
+    [engine, pictures, dataChanged],
+  );
+
   // Silent by design: no "synced" indicator. A failure just waits for the next trigger.
   const requestSync = useCallback(() => {
-    engine.sync().then((pulled) => { if (pulled) dataChanged(); }).catch((e: unknown) => {
+    syncAll().catch((e: unknown) => {
       // Offline is the normal case (underground); retry happens on the next trigger, so don't raise a warning.
       if (__DEV__) console.log('sync skipped', e);
     });
-  }, [engine, dataChanged]);
+  }, [syncAll]);
 
   const syncNow = useCallback(async () => {
     try {
-      if (await engine.sync()) dataChanged();
+      await syncAll();
       return true;
     } catch {
       return false;
     }
-  }, [engine, dataChanged]);
+  }, [syncAll]);
 
   const signOut = useCallback(async () => {
     await store.wipe();
+    deleteAllPictures();
     await supabase.auth.signOut({ scope: 'local' });
     dataChanged();
   }, [store, dataChanged]);

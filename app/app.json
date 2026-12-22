@@ -18,7 +18,7 @@
       "infoPlist": {
         "NSSpeechRecognitionUsageDescription": "Shwaya turns what you say into text to check your answer.",
         "NSMicrophoneUsageDescription": "Shwaya listens while you hold the mic so you can say your answer.",
-        "NSPhotoLibraryUsageDescription": "Shwaya doesn't use your photos. This is required by a system library the app includes."
+        "NSPhotoLibraryUsageDescription": "Shwaya uses the photo you pick as a picture for a word."
       }
     },
     "android": {
@@ -31,6 +31,9 @@
       "predictiveBackGestureEnabled": false,
       "permissions": [
         "android.permission.RECORD_AUDIO"
+      ],
+      "blockedPermissions": [
+        "android.permission.CAMERA"
       ]
     },
     "plugins": [
@@ -44,6 +47,14 @@
         }
       ],
       "expo-sqlite",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Shwaya uses the photo you pick as a picture for a word.",
+          "cameraPermission": "Shwaya doesn't use your camera. This is required by a system library the app includes.",
+          "microphonePermission": "Shwaya listens while you hold the mic so you can say your answer."
+        }
+      ],
       [
         "expo-speech-recognition",
         {

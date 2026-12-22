@@ -1,3 +1,4 @@
+/// <reference types="node" />
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 
