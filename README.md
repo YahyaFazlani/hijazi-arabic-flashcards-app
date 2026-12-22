@@ -12,17 +12,19 @@ The app was first called Kilma. The bundle id, slug, URL scheme, local database 
 - **A session is today's plan, freshly shuffled.** FSRS says which day a word is due; the app shuffles within each day, adds at most 10 new words a day, and repeats a missed word until you get it. A word you got is finished until at least tomorrow, so a second session never replays the first. The rules and the standards behind them are in [the practice session design](docs/superpowers/specs/2026-12-15-practice-sessions-design.md).
 - **Deletes leave tombstones.** Sync pulls rows changed since a cursor, so a plain delete would be invisible to the other side. A trigger writes every delete (cascades included) to `deletions`, and the phone pulls those *first* on each sync, so nothing it still holds points at a row that's gone. Rows stay hard-deleted, which keeps the unique constraints simple: a deleted word can be added again. Phone-side deletes wait in `pending_deletes` until sync removes them on the server.
 - **The phone is offline-first.** The app reads only from SQLite. A review is saved locally, with its new state, before the next card shows. Sync runs quietly on launch, when the app returns to the foreground, when the network reconnects, and a few seconds after a review. The app never shows that it's syncing.
+- **Pictures are files that never change, synced after words.** A card holds only a file name; the file lives in a private storage bucket, with a copy on the phone so practice works offline. A new picture is a new name, so no cache shows an old one. Pictures move in their own step after words and reviews, because a slow photo should never hold up a review. Once a day the phone deletes files that neither the server's cards nor its own use. Deleting can't be undone, so files under a day old always stay.
+- **Only extras changed on the phone are uploaded.** An edited word is sent whole, except its memory cue and picture. ChatGPT may have set those since the phone last synced, and sending the phone's empty copy would erase them.
 - **The MCP server is a Supabase Edge Function.** It sits on the same platform as the database, so there's nothing extra to host. For now ChatGPT authenticates with a long secret in the URL path. The server checks it in constant time and acts as the single owner using the service role. OAuth can come later.
 
 ```
 packages/core/            FSRS replay, daily plan and queue, offline answer check (Vitest)
-supabase/migrations/      tables + RLS (reviews are insert-only)
-supabase/functions/mcp/   index.ts (HTTP + token) → server.ts (tools) → service.ts (use-cases) → supabase_repository.ts
-app/src/data/             SQLite schema + LocalStore
-app/src/sync/             Supabase client + SyncEngine
+supabase/migrations/      tables + RLS (reviews are insert-only), private picture bucket
+supabase/functions/mcp/   index.ts (HTTP + token) → server.ts (tools) → service.ts, word_images.ts (use-cases) → supabase_repository.ts, supabase_image_store.ts
+app/src/data/             SQLite schema + LocalStore, picture files
+app/src/sync/             Supabase client, SyncEngine (words, reviews), PictureSync (picture files)
 app/src/practice/         PracticeSession (one run: repeats misses, progress, undo)
 app/src/app/              screens: Home, Practice, Type or say it, Your words, Add a word, Word, Deck, Settings, Sign in
-app/src/ui/               Flashcard (3D flip card), WordForm, shared components
+app/src/ui/               Flashcard (3D flip card), WordForm, PictureField, shared components
 scripts/seed-dev.mts       local-only test user + the design's sample cards
 ```
 
@@ -58,11 +60,11 @@ Sign in with the dev account from `.env.example`. Speech needs a development bui
 ### Tests
 
 ```bash
-npx vitest run   # core rules and practice runs
+npx vitest run   # core rules, practice runs, phone storage and sync
 ```
 
 ```bash
-cd supabase/functions/mcp && deno test --allow-env --allow-read service_test.ts
+cd supabase/functions/mcp && deno test --allow-env --allow-read
 ```
 
 ```bash
@@ -97,4 +99,4 @@ cd app && npx tsc --noEmit && npx expo lint
    - Authentication: **No authentication**. The token in the URL is the secret, so treat the URL like a password.
 3. Try "Move جوعان to my Feelings deck", "Delete the Family deck", or "Add these 5 words to my Food and ordering deck: …" or "Which Shwaya words do I keep forgetting? Quiz me and log the results."
 
-Tools: `add_words`, `list_words`, `list_decks`, `update_word`, `delete_words`, `rename_deck`, `delete_deck`, `get_progress`, `log_reviews`. The delete tools are marked destructive, so ChatGPT asks before using them. `log_reviews` takes a `direction` (`ar_en` by default, `en_ar` for English → Arabic quizzes), and `get_progress` and `list_decks` report each direction separately.
+Tools: `add_words`, `list_words`, `list_decks`, `update_word`, `set_word_image`, `remove_word_image`, `delete_words`, `rename_deck`, `delete_deck`, `get_progress`, `log_reviews`. The delete tools are marked destructive, so ChatGPT asks before using them. `log_reviews` takes a `direction` (`ar_en` by default, `en_ar` for English → Arabic quizzes), and `get_progress` and `list_decks` report each direction separately. `add_words` and `update_word` take a `memoryCue` (up to 160 characters, shown under the answer). `set_word_image` takes a link or a picture from the chat, and the server keeps its own copy. After changing tools, refresh the connector in ChatGPT so it sees them.
