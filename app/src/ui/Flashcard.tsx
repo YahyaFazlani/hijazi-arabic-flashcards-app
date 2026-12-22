@@ -5,6 +5,7 @@ import Animated, {
   Easing, Extrapolation, interpolate, useAnimatedStyle, useSharedValue, withSpring, withTiming, type SharedValue,
 } from 'react-native-reanimated';
 import { Arabic } from './components';
+import { FitContent } from './FitContent';
 import { flashcardArabicSize, flashcardPictureHeight } from './format';
 import { Picture } from './Picture';
 import { colors, fonts } from './theme';
@@ -33,7 +34,7 @@ interface FlashcardProps {
  * A two-sided card that flips in 3D. The prompt is on the front (Arabic, or English when asking the
  * other way); with the picture if there is one;
  * the back shows the whole word: Arabic, transliteration, meaning, example and memory cue.
- * It sizes itself to the largest 5:7 card that fits the space it's given.
+ * It sizes itself to the largest 5:7 card that fits the space it's given, and long content shrinks to stay inside.
  * Key it by card id, so the next card never shows its back while it resets.
  */
 export function Flashcard({ card, direction = 'ar_en', pictureUri, flipped, onFlip, dragX, compactBack = false }: FlashcardProps) {
@@ -75,6 +76,8 @@ export function Flashcard({ card, direction = 'ar_en', pictureUri, flipped, onFl
   const prompt = englishFirst ? card.english : card.arabic;
   const answer = englishFirst ? card.arabic : card.english;
   const pictureHeight = box && pictureUri ? flashcardPictureHeight(box.height) : 0;
+  const sizeKey = box ? `${box.width}x${box.height}` : '';
+  const contentWidth = box ? box.width - 2 * FACE_PADDING : 0;
   const cue = compactBack ? '' : card.memoryCue;
 
   return (
@@ -91,38 +94,56 @@ export function Flashcard({ card, direction = 'ar_en', pictureUri, flipped, onFl
             style={StyleSheet.absoluteFill}
           >
             <Animated.View style={[s.face, frontStyle]}>
-              {pictureUri && pictureHeight > 0 ? (
-                <Picture uri={pictureUri} maxWidth={box.width - 2 * FACE_PADDING} maxHeight={pictureHeight} />
-              ) : null}
-              {englishFirst ? (
-                <>
-                  <Text style={s.prompt}>{card.english}</Text>
-                  <Text style={s.ask}>In Hijazi?</Text>
-                </>
-              ) : (
-                <Arabic size={arabicSize} style={s.center}>{card.arabic}</Arabic>
-              )}
+              <FitContent key={sizeKey} width={contentWidth} height={box.height - 2 * HINT_SPACE}>
+                {(scale) => (
+                  <>
+                    {pictureUri && pictureHeight > 0 ? (
+                      <Picture uri={pictureUri} maxWidth={contentWidth} maxHeight={pictureHeight * scale} />
+                    ) : null}
+                    {englishFirst ? (
+                      <>
+                        <Text style={[s.prompt, { fontSize: 32 * scale, lineHeight: 40 * scale }]}>{card.english}</Text>
+                        <Text style={[s.ask, { fontSize: 15 * scale }]}>In Hijazi?</Text>
+                      </>
+                    ) : (
+                      <Arabic size={arabicSize * scale} style={s.center}>{card.arabic}</Arabic>
+                    )}
+                  </>
+                )}
+              </FitContent>
               {onFlip ? <Text style={s.hint}>Tap to flip</Text> : null}
             </Animated.View>
 
             <Animated.View style={[s.face, backStyle]}>
-              {englishFirst ? (
-                <Arabic size={arabicSize} style={s.center}>{card.arabic}</Arabic>
-              ) : (
-                <Arabic size={26} color={colors.textArabicSoft} style={s.center}>{card.arabic}</Arabic>
-              )}
-              {card.translit ? <Text style={s.translit}>{card.translit}</Text> : null}
-              <View style={s.rule} />
-              <Text style={englishFirst ? s.englishSoft : s.english}>{card.english}</Text>
-              {!compactBack && card.exampleAr ? (
-                <Arabic size={19} color={colors.textArabicSoft} style={[s.center, { marginTop: 14 }]}>{card.exampleAr}</Arabic>
-              ) : null}
-              {!compactBack && card.exampleEn ? <Text style={s.exampleEn}>{card.exampleEn}</Text> : null}
-              {cue ? (
-                <View style={s.cueArea}>
-                  <Text style={s.cue} numberOfLines={4}>{cue}</Text>
-                </View>
-              ) : null}
+              <FitContent key={sizeKey} width={contentWidth} height={box.height - 2 * FACE_PADDING}>
+                {(scale) => (
+                  <>
+                    {englishFirst ? (
+                      <Arabic size={arabicSize * scale} style={s.center}>{card.arabic}</Arabic>
+                    ) : (
+                      <Arabic size={26 * scale} color={colors.textArabicSoft} style={s.center}>{card.arabic}</Arabic>
+                    )}
+                    {card.translit ? <Text style={[s.translit, { fontSize: 15 * scale }]}>{card.translit}</Text> : null}
+                    <View style={[s.rule, { marginVertical: 6 * scale }]} />
+                    <Text style={[englishFirst ? s.englishSoft : s.english, { fontSize: (englishFirst ? 18 : 26) * scale }]}>
+                      {card.english}
+                    </Text>
+                    {!compactBack && card.exampleAr ? (
+                      <Arabic size={19 * scale} color={colors.textArabicSoft} style={[s.center, { marginTop: 14 * scale }]}>
+                        {card.exampleAr}
+                      </Arabic>
+                    ) : null}
+                    {!compactBack && card.exampleEn ? (
+                      <Text style={[s.exampleEn, { fontSize: 14 * scale }]}>{card.exampleEn}</Text>
+                    ) : null}
+                    {cue ? (
+                      <View style={[s.cueArea, { marginTop: 8 * scale, paddingTop: 14 * scale }]}>
+                        <Text style={[s.cue, { fontSize: 13 * scale, lineHeight: 19 * scale }]} numberOfLines={4}>{cue}</Text>
+                      </View>
+                    ) : null}
+                  </>
+                )}
+              </FitContent>
             </Animated.View>
           </Pressable>
 
@@ -144,6 +165,8 @@ export function Flashcard({ card, direction = 'ar_en', pictureUri, flipped, onFl
 
 const RADIUS = 22;
 const FACE_PADDING = 24;
+/** Kept clear at the bottom of the front for "Tap to flip", and at the top to stay centered. */
+const HINT_SPACE = 44;
 
 const s = StyleSheet.create({
   area: { flex: 1, alignItems: 'center', justifyContent: 'center' },
@@ -156,9 +179,6 @@ const s = StyleSheet.create({
     backgroundColor: colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 10,
-    paddingHorizontal: FACE_PADDING,
-    paddingVertical: 32,
     shadowColor: '#000',
     shadowOpacity: 0.45,
     shadowRadius: 22,
@@ -167,15 +187,15 @@ const s = StyleSheet.create({
   },
   center: { textAlign: 'center' },
   hint: { position: 'absolute', bottom: 22, color: colors.textFaint, fontFamily: fonts.regular, fontSize: 13 },
-  translit: { color: colors.textMuted, fontFamily: fonts.regular, fontSize: 15, textAlign: 'center' },
-  rule: { width: 40, height: 2, borderRadius: 1, backgroundColor: colors.border, marginVertical: 6 },
-  english: { color: colors.text, fontFamily: fonts.semibold, fontSize: 26, textAlign: 'center' },
-  englishSoft: { color: colors.textMuted, fontFamily: fonts.regular, fontSize: 18, textAlign: 'center' },
-  prompt: { color: colors.text, fontFamily: fonts.semibold, fontSize: 32, lineHeight: 40, textAlign: 'center' },
-  ask: { color: colors.textFaint, fontFamily: fonts.regular, fontSize: 15 },
-  exampleEn: { color: colors.textMuted, fontFamily: fonts.regular, fontSize: 14, textAlign: 'center' },
-  cueArea: { alignSelf: 'stretch', marginTop: 8, paddingTop: 14, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.borderStrong },
-  cue: { color: colors.textFaint, fontFamily: fonts.regular, fontSize: 13, lineHeight: 19, textAlign: 'center' },
+  translit: { color: colors.textMuted, fontFamily: fonts.regular, textAlign: 'center' },
+  rule: { width: 40, height: 2, borderRadius: 1, backgroundColor: colors.border },
+  english: { color: colors.text, fontFamily: fonts.semibold, textAlign: 'center' },
+  englishSoft: { color: colors.textMuted, fontFamily: fonts.regular, textAlign: 'center' },
+  prompt: { color: colors.text, fontFamily: fonts.semibold, textAlign: 'center' },
+  ask: { color: colors.textFaint, fontFamily: fonts.regular },
+  exampleEn: { color: colors.textMuted, fontFamily: fonts.regular, textAlign: 'center' },
+  cueArea: { alignSelf: 'stretch', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.borderStrong },
+  cue: { color: colors.textFaint, fontFamily: fonts.regular, textAlign: 'center' },
   stampFrame: { ...StyleSheet.absoluteFill, borderRadius: RADIUS, borderWidth: 3 },
   stamp: {
     position: 'absolute', top: 22, fontFamily: fonts.semibold, fontSize: 20, letterSpacing: 0.5,

@@ -34,3 +34,13 @@ export function flashcardArabicSize(arabic: string): number {
 
 /** Room for the picture above a flashcard's prompt. None on a small card (keyboard open), where the prompt needs it all. */
 export const flashcardPictureHeight = (cardHeight: number): number => (cardHeight < 300 ? 0 : cardHeight * 0.4);
+
+const MIN_SCALE = 0.6;
+/**
+ * The next text scale to try when content is `height` tall at `scale` and has `available` room. Returns the same
+ * scale once it fits. Smaller text also needs fewer lines, hence the square root.
+ */
+export function shrinkToFit(scale: number, height: number, available: number): number {
+  if (height <= available) return scale;
+  return Math.max(MIN_SCALE, scale * Math.min(0.97, Math.sqrt(available / height)));
+}
