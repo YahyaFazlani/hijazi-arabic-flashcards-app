@@ -18,3 +18,16 @@ export const describeToday = ({ review, fresh }: TodayCounts): string =>
   [review > 0 ? `${review} to review` : '', fresh > 0 ? `${fresh} new` : ''].filter(Boolean).join(' · ');
 
 export const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * Font size for the Arabic prompt on a flashcard: single words read large, short sentences fit on one line.
+ * Steps come from Noto Kufi Arabic Bold's widths on a phone-wide card. Vowel marks take no width, so they don't count.
+ */
+export function flashcardArabicSize(arabic: string): number {
+  const letters = arabic.trim().replace(/\p{M}/gu, '').length;
+  if (letters <= 8) return 52;
+  if (letters <= 10) return 44;
+  if (letters <= 14) return 36;
+  if (letters <= 20) return 28;
+  return 26;
+}

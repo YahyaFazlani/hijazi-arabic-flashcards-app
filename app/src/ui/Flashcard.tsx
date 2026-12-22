@@ -5,6 +5,7 @@ import Animated, {
   Easing, Extrapolation, interpolate, useAnimatedStyle, useSharedValue, withSpring, withTiming, type SharedValue,
 } from 'react-native-reanimated';
 import { Arabic } from './components';
+import { flashcardArabicSize } from './format';
 import { colors, fonts } from './theme';
 
 /** A paper flashcard is taller than wide; 5:7 reads as a card on any phone. */
@@ -65,7 +66,7 @@ export function Flashcard({ card, direction = 'ar_en', flipped, onFlip, dragX, c
     opacity: interpolate(dragX?.get() ?? 0, [-SWIPE_DISTANCE, 0], [1, 0], Extrapolation.CLAMP),
   }));
 
-  const arabicSize = card.arabic.length > 14 ? 40 : card.arabic.length > 8 ? 52 : 64;
+  const arabicSize = flashcardArabicSize(card.arabic);
   const englishFirst = direction === 'en_ar';
   const prompt = englishFirst ? card.english : card.arabic;
   const answer = englishFirst ? card.arabic : card.english;
@@ -95,7 +96,7 @@ export function Flashcard({ card, direction = 'ar_en', flipped, onFlip, dragX, c
 
             <Animated.View style={[s.face, backStyle]}>
               {englishFirst ? (
-                <Arabic size={Math.min(arabicSize, 52)} style={s.center}>{card.arabic}</Arabic>
+                <Arabic size={arabicSize} style={s.center}>{card.arabic}</Arabic>
               ) : (
                 <Arabic size={26} color={colors.textArabicSoft} style={s.center}>{card.arabic}</Arabic>
               )}
