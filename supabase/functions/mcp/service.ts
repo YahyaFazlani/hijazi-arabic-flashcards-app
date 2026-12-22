@@ -2,10 +2,8 @@ import {
   acceptedAnswersFor, arabicKey, isDue, isNew, replayAll,
   type Card, type CardState, type Deck, type Direction, type Grade, type Review,
 } from '@kilma/core';
+import { KilmaError } from './errors.ts';
 import type { CardPatch, KilmaRepository } from './repository.ts';
-
-/** A problem the user (via ChatGPT) can fix, such as a missing deck or a duplicate word. Shown as a tool error. */
-export class KilmaError extends Error {}
 
 export interface WordInput {
   arabic: string;
@@ -14,6 +12,7 @@ export interface WordInput {
   exampleAr?: string;
   exampleEn?: string;
   acceptedAnswers?: string[];
+  memoryCue?: string;
 }
 
 export interface WordUpdate extends Partial<WordInput> {
@@ -37,6 +36,8 @@ export interface WordSummary {
   exampleAr: string;
   exampleEn: string;
   acceptedAnswers: string[];
+  memoryCue: string;
+  hasImage: boolean;
   addedAt: string;
 }
 
@@ -100,6 +101,7 @@ export class KilmaService {
         exampleAr: w.exampleAr?.trim() ?? '',
         exampleEn: w.exampleEn?.trim() ?? '',
         acceptedAnswers: acceptedAnswersFor(w.english, w.acceptedAnswers),
+        memoryCue: w.memoryCue?.trim() ?? '',
       }];
     });
     const created = await this.repo.insertCards(toInsert);
@@ -147,6 +149,7 @@ export class KilmaService {
     if (update.translit !== undefined) patch.translit = update.translit.trim();
     if (update.exampleAr !== undefined) patch.exampleAr = update.exampleAr.trim();
     if (update.exampleEn !== undefined) patch.exampleEn = update.exampleEn.trim();
+    if (update.memoryCue !== undefined) patch.memoryCue = update.memoryCue.trim();
     if (update.english !== undefined || update.acceptedAnswers !== undefined) {
       const english = update.english?.trim() || card.english;
       // Without new extras, keep the old ones but swap the old English meaning for the new one.
@@ -245,6 +248,8 @@ export class KilmaService {
       exampleAr: c.exampleAr,
       exampleEn: c.exampleEn,
       acceptedAnswers: c.acceptedAnswers,
+      memoryCue: c.memoryCue,
+      hasImage: c.imageFile !== '',
       addedAt: c.createdAt,
     };
   }

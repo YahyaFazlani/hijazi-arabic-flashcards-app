@@ -1,6 +1,9 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { MEMORY_CUE_MAX } from '@kilma/core';
 import { z } from 'zod';
-import { KilmaError, type KilmaService } from './service.ts';
+import { KilmaError } from './errors.ts';
+import type { KilmaService } from './service.ts';
+import type { WordImages } from './word_images.ts';
 
 const json = (value: unknown) => ({
   content: [{ type: 'text' as const, text: JSON.stringify(value, null, 2) }],
@@ -25,11 +28,23 @@ const word = z.object({
   acceptedAnswers: z.array(z.string()).optional().describe(
     'Other English answers that should count as correct when the learner types or says the meaning: short forms and synonyms (e.g. for "I got embarrassed": "embarrassed", "I was embarrassed").',
   ),
+  memoryCue: z.string().max(MEMORY_CUE_MAX).optional().describe(
+    'A short memory cue, shown under the answer once it is revealed: a mnemonic, a related word, a shared root or an ' +
+    'association (e.g. "Same root as جوع, hunger"). One idea, at most 160 characters.',
+  ),
+});
+
+/** How ChatGPT hands over a file from the chat. The field names and which are required are fixed by OpenAI. */
+const chatFile = z.object({
+  download_url: z.string(),
+  file_id: z.string(),
+  mime_type: z.string().optional(),
+  file_name: z.string().optional(),
 });
 
 /** Registers Shwaya's tools. A new server per request keeps the function stateless. */
-export function createMcpServer(service: KilmaService): McpServer {
-  const server = new McpServer({ name: 'kilma', version: '0.2.0' });
+export function createMcpServer(service: KilmaService, images: WordImages): McpServer {
+  const server = new McpServer({ name: 'kilma', version: '0.3.0' });
 
   server.registerTool('add_words', {
     title: 'Add Hijazi words to Shwaya',
@@ -42,8 +57,8 @@ export function createMcpServer(service: KilmaService): McpServer {
 
   server.registerTool('list_words', {
     title: 'List words in Shwaya',
-    description: 'Lists cards already in Shwaya, newest first: id, deck, Arabic, transliteration, English, example sentence, accepted answers ' +
-      'and date added. Use it to avoid adding duplicates and to find card ids for update_word, delete_words and log_reviews.',
+    description: 'Lists cards already in Shwaya, newest first: id, deck, Arabic, transliteration, English, example sentence, accepted answers, ' +
+      'memory cue, whether it has a picture, and date added. Use it to avoid adding duplicates and to find card ids for the other tools.',
     inputSchema: {
       deck: z.string().optional().describe('Only this deck.'),
       search: z.string().optional().describe('Match Arabic, transliteration or English.'),
@@ -62,7 +77,7 @@ export function createMcpServer(service: KilmaService): McpServer {
   server.registerTool('update_word', {
     title: 'Edit a word in Shwaya',
     description:
-      'Changes a card: fix the Arabic, transliteration, meaning or example, replace its accepted answers, or move it to ' +
+      'Changes a card: fix the Arabic, transliteration, meaning, example or memory cue, replace its accepted answers, or move it to ' +
       'another deck (created if needed). Only the fields you pass change. Review history is kept. Get the id from list_words.',
     inputSchema: {
       cardId: z.string().uuid(),
@@ -74,9 +89,36 @@ export function createMcpServer(service: KilmaService): McpServer {
       acceptedAnswers: word.shape.acceptedAnswers.describe(
         'Replaces the other accepted English answers. The main meaning is always accepted.',
       ),
+      memoryCue: word.shape.memoryCue.describe('A short memory cue shown under the answer, at most 160 characters. An empty string removes it.'),
       deck: z.string().min(1).optional().describe('Move the word to this deck.'),
     },
   }, (input) => run(() => service.updateWord(input)));
+
+  server.registerTool('set_word_image', {
+    title: 'Set the picture of a word in Shwaya',
+    description:
+      'Gives a card a picture, replacing any it has. Shwaya keeps its own copy. Pass either image (a picture from this chat) ' +
+      'or imageUrl (a direct https link to an image file), not both. JPEG, PNG, WebP or GIF, up to 5 MB. The picture shows ' +
+      'with the question, before the answer, so choose one that suggests the word without the answer written in it. ' +
+      'Get the id from list_words.',
+    inputSchema: {
+      cardId: z.string().uuid(),
+      image: chatFile.optional().describe('A picture from this chat.'),
+      imageUrl: z.string().optional().describe('A direct https link to an image file, not to a web page.'),
+    },
+    _meta: { 'openai/fileParams': ['image'] },
+  }, ({ cardId, image, imageUrl }) => run(() => {
+    const url = image?.download_url ?? imageUrl;
+    if (!url || (image && imageUrl)) throw new KilmaError('Pass either image or imageUrl, and only one of them.');
+    return images.set(cardId, url);
+  }));
+
+  server.registerTool('remove_word_image', {
+    title: 'Remove the picture of a word in Shwaya',
+    description: 'Takes the picture off a card. The word and its progress stay as they are. Get the id from list_words.',
+    inputSchema: { cardId: z.string().uuid() },
+    annotations: { idempotentHint: true },
+  }, ({ cardId }) => run(() => images.remove(cardId)));
 
   server.registerTool('delete_words', {
     title: 'Delete words from Shwaya',

@@ -1,4 +1,5 @@
 import type { Card, Deck, Review } from '@kilma/core';
+import type { DownloadedImage } from './image_download.ts';
 
 export interface NewCard {
   deckId: string;
@@ -9,10 +10,16 @@ export interface NewCard {
   exampleAr: string;
   exampleEn: string;
   acceptedAnswers: string[];
+  memoryCue: string;
 }
 
 /** Fields of a card that can change after it's created. */
-export type CardPatch = Partial<NewCard>;
+export type CardPatch = Partial<NewCard & { imageFile: string }>;
+
+/** Where picture files are kept. A file is saved once under a new name and never changes. */
+export interface ImageStore {
+  save(file: string, image: DownloadedImage): Promise<void>;
+}
 
 /** Everything the MCP use-cases need from storage, scoped to the single owner. */
 export interface KilmaRepository {

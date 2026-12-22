@@ -20,6 +20,8 @@ const toCard = (r: Row): Card => ({
   exampleAr: r.example_ar as string,
   exampleEn: r.example_en as string,
   acceptedAnswers: r.accepted_answers as string[],
+  memoryCue: r.memory_cue as string,
+  imageFile: r.image_file as string,
   source: r.source as Card['source'],
   createdAt: r.created_at as string,
   updatedAt: r.updated_at as string,
@@ -94,6 +96,8 @@ export class SupabaseKilmaRepository implements KilmaRepository {
     if (patch.exampleAr !== undefined) columns.example_ar = patch.exampleAr;
     if (patch.exampleEn !== undefined) columns.example_en = patch.exampleEn;
     if (patch.acceptedAnswers !== undefined) columns.accepted_answers = patch.acceptedAnswers;
+    if (patch.memoryCue !== undefined) columns.memory_cue = patch.memoryCue;
+    if (patch.imageFile !== undefined) columns.image_file = patch.imageFile;
     const row = check(
       await this.db.from('cards').update(columns).eq('user_id', this.userId).eq('id', id).select().single(),
     );
@@ -128,6 +132,7 @@ export class SupabaseKilmaRepository implements KilmaRepository {
         example_ar: c.exampleAr,
         example_en: c.exampleEn,
         accepted_answers: c.acceptedAnswers,
+        memory_cue: c.memoryCue,
         source: 'chatgpt',
       }))).select(),
     );
