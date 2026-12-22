@@ -15,7 +15,8 @@ const rowToDeck = (r: Row): Deck => ({
 const rowToCard = (r: Row): Card & { arabicKey: string } => ({
   id: r.id as string, deckId: r.deck_id as string, arabic: r.arabic as string, arabicKey: r.arabic_key as string,
   translit: r.translit as string, english: r.english as string, exampleAr: r.example_ar as string,
-  exampleEn: r.example_en as string, acceptedAnswers: r.accepted_answers as string[], source: r.source as Card['source'],
+  exampleEn: r.example_en as string, acceptedAnswers: r.accepted_answers as string[],
+  memoryCue: r.memory_cue as string, imageFile: r.image_file as string, source: r.source as Card['source'],
   createdAt: r.created_at as string, updatedAt: r.updated_at as string,
 });
 const rowToReview = (r: Row): Review => ({
@@ -94,7 +95,7 @@ export class SyncEngine {
       const { error } = await this.db.from('cards').upsert({
         id: card.id, deck_id: card.deckId, arabic: card.arabic, arabic_key: card.arabicKey, translit: card.translit,
         english: card.english, example_ar: card.exampleAr, example_en: card.exampleEn,
-        accepted_answers: card.acceptedAnswers, source: card.source, created_at: card.createdAt,
+        accepted_answers: card.acceptedAnswers, memory_cue: card.memoryCue, image_file: card.imageFile, source: card.source, created_at: card.createdAt,
       }, { onConflict: 'id' });
       if (error?.code === UNIQUE_VIOLATION) {
         // Same word was added elsewhere (e.g. from ChatGPT) before this phone synced.

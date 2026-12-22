@@ -7,7 +7,8 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 interface DeckRow { id: string; name: string; created_at: string; updated_at: string }
 interface CardRow {
   id: string; deck_id: string; arabic: string; translit: string; english: string;
-  example_ar: string; example_en: string; accepted_answers: string; source: string;
+  example_ar: string; example_en: string; accepted_answers: string;
+  memory_cue: string; image_file: string; source: string;
   created_at: string; updated_at: string;
 }
 interface ReviewRow { id: string; card_id: string; direction: string; grade: string; reviewed_at: string; source: string }
@@ -23,6 +24,7 @@ const toDeck = (r: DeckRow): Deck => ({ id: r.id, name: r.name, createdAt: r.cre
 const toCard = (r: CardRow): Card => ({
   id: r.id, deckId: r.deck_id, arabic: r.arabic, translit: r.translit, english: r.english,
   exampleAr: r.example_ar, exampleEn: r.example_en, acceptedAnswers: JSON.parse(r.accepted_answers) as string[],
+  memoryCue: r.memory_cue, imageFile: r.image_file,
   source: r.source as Card['source'], createdAt: r.created_at, updatedAt: r.updated_at,
 });
 const toReview = (r: ReviewRow): Review => ({
@@ -60,6 +62,9 @@ export interface WordFields {
   exampleEn?: string;
   /** Other English answers that count as right; the main meaning always does. */
   acceptedAnswers?: string[];
+  memoryCue?: string;
+  /** Name of the word's picture in the pictures folder; empty or missing means no picture. */
+  imageFile?: string;
 }
 
 export type DeletableTable = 'decks' | 'cards' | 'reviews';
@@ -181,11 +186,12 @@ export class LocalStore {
       card = { id: this.newId(), deckId: deck.id, ...this.cleanFields(word), source: 'app', createdAt: now, updatedAt: now };
       await txn.runAsync(
         `INSERT INTO cards (id, deck_id, arabic, arabic_key, translit, english, example_ar, example_en,
-           accepted_answers, source, created_at, updated_at, dirty)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+           accepted_answers, memory_cue, image_file, source, created_at, updated_at, dirty)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
         card.id, card.deckId, card.arabic, key, card.translit, card.english, card.exampleAr, card.exampleEn,
-        JSON.stringify(card.acceptedAnswers), card.source, now, now,
+        JSON.stringify(card.acceptedAnswers), card.memoryCue, card.imageFile, card.source, now, now,
       );
+      await this.queueUpload(txn, '', card.imageFile);
     });
     return card!;
   }
@@ -200,12 +206,15 @@ export class LocalStore {
     await this.db.withExclusiveTransactionAsync(async (txn) => {
       const deck = await this.deckByName(txn, word.deckName, now);
       const f = this.cleanFields(word);
+      const before = await txn.getFirstAsync<{ image_file: string }>('SELECT image_file FROM cards WHERE id = ?', id);
       await txn.runAsync(
         `UPDATE cards SET deck_id = ?, arabic = ?, arabic_key = ?, translit = ?, english = ?, example_ar = ?,
-           example_en = ?, accepted_answers = ?, updated_at = ?, dirty = 1
+           example_en = ?, accepted_answers = ?, memory_cue = ?, image_file = ?, updated_at = ?, dirty = 1
          WHERE id = ?`,
-        deck.id, f.arabic, key, f.translit, f.english, f.exampleAr, f.exampleEn, JSON.stringify(f.acceptedAnswers), now, id,
+        deck.id, f.arabic, key, f.translit, f.english, f.exampleAr, f.exampleEn, JSON.stringify(f.acceptedAnswers),
+        f.memoryCue, f.imageFile, now, id,
       );
+      await this.queueUpload(txn, before?.image_file ?? '', f.imageFile);
     });
   }
 
@@ -287,11 +296,26 @@ export class LocalStore {
     });
   }
 
+  /** Pictures added on this phone whose files haven't been uploaded yet. */
+  async pendingUploads(): Promise<string[]> {
+    return (await this.db.getAllAsync<{ file: string }>('SELECT file FROM image_uploads')).map((r) => r.file);
+  }
+
+  async clearUpload(file: string): Promise<void> {
+    await this.db.runAsync('DELETE FROM image_uploads WHERE file = ?', file);
+  }
+
+  async imageFilesInUse(): Promise<string[]> {
+    const rows = await this.db.getAllAsync<{ image_file: string }>(`SELECT image_file FROM cards WHERE image_file != ''`);
+    return rows.map((r) => r.image_file);
+  }
+
   /** True while anything made on this phone hasn't reached the server yet. */
   async hasUnsyncedChanges(): Promise<boolean> {
     const row = await this.db.getFirstAsync<{ n: number }>(
       `SELECT (SELECT COUNT(*) FROM decks WHERE dirty = 1) + (SELECT COUNT(*) FROM cards WHERE dirty = 1)
-        + (SELECT COUNT(*) FROM reviews WHERE dirty = 1) + (SELECT COUNT(*) FROM pending_deletes) AS n`,
+        + (SELECT COUNT(*) FROM reviews WHERE dirty = 1) + (SELECT COUNT(*) FROM pending_deletes)
+        + (SELECT COUNT(*) FROM image_uploads) AS n`,
     );
     return (row?.n ?? 0) > 0;
   }
@@ -299,7 +323,7 @@ export class LocalStore {
   /** Clears the phone's copy, e.g. on sign-out, so the next account starts empty. */
   async wipe(): Promise<void> {
     await this.db.withExclusiveTransactionAsync(async (txn) => {
-      for (const table of ['reviews', 'card_state', 'cards', 'decks', 'pending_deletes', 'meta']) {
+      for (const table of ['reviews', 'card_state', 'cards', 'decks', 'pending_deletes', 'image_uploads', 'meta']) {
         await txn.runAsync(`DELETE FROM ${table}`);
       }
     });
@@ -345,14 +369,15 @@ export class LocalStore {
         }
         await txn.runAsync(
           `INSERT INTO cards (id, deck_id, arabic, arabic_key, translit, english, example_ar, example_en,
-             accepted_answers, source, created_at, updated_at, dirty)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+             accepted_answers, memory_cue, image_file, source, created_at, updated_at, dirty)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
            ON CONFLICT(id) DO UPDATE SET deck_id = excluded.deck_id, arabic = excluded.arabic,
              arabic_key = excluded.arabic_key, translit = excluded.translit, english = excluded.english,
              example_ar = excluded.example_ar, example_en = excluded.example_en,
-             accepted_answers = excluded.accepted_answers, updated_at = excluded.updated_at, dirty = 0`,
+             accepted_answers = excluded.accepted_answers, memory_cue = excluded.memory_cue,
+             image_file = excluded.image_file, updated_at = excluded.updated_at, dirty = 0`,
           c.id, c.deckId, c.arabic, c.arabicKey, c.translit, c.english, c.exampleAr, c.exampleEn,
-          JSON.stringify(c.acceptedAnswers), c.source, c.createdAt, c.updatedAt,
+          JSON.stringify(c.acceptedAnswers), c.memoryCue, c.imageFile, c.source, c.createdAt, c.updatedAt,
         );
       }
       for (const r of reviews) {
@@ -406,6 +431,8 @@ export class LocalStore {
       exampleAr: word.exampleAr?.trim() ?? '',
       exampleEn: word.exampleEn?.trim() ?? '',
       acceptedAnswers: acceptedAnswersFor(english, word.acceptedAnswers),
+      memoryCue: word.memoryCue?.trim() ?? '',
+      imageFile: word.imageFile ?? '',
     };
   }
 
@@ -438,6 +465,13 @@ export class LocalStore {
 
   private async queueDelete(db: Db, table: DeletableTable, id: string): Promise<void> {
     await db.runAsync('INSERT OR IGNORE INTO pending_deletes (table_name, row_id) VALUES (?, ?)', table, id);
+  }
+
+  /** A word's picture changed from `before` to `after`: the old file no longer needs uploading, the new one does. */
+  private async queueUpload(db: Db, before: string, after: string): Promise<void> {
+    if (before === after) return;
+    await db.runAsync('DELETE FROM image_uploads WHERE file = ?', before);
+    if (after) await db.runAsync('INSERT OR IGNORE INTO image_uploads (file) VALUES (?)', after);
   }
 
   private async recomputeCard(db: Db, cardId: string): Promise<void> {

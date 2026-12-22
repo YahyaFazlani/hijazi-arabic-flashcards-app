@@ -82,13 +82,22 @@ const MIGRATIONS: string[] = [
   ALTER TABLE card_state ADD COLUMN first_review TEXT;
   INSERT OR REPLACE INTO meta (key, value) VALUES ('states_stale', '1');
   `,
+  // Memory cues and pictures. Pictures added on the phone wait in image_uploads until sync sends the file.
+  // Every card is pulled again: extras ChatGPT set before this version sit behind the saved cursor.
+  `
+  ALTER TABLE cards ADD COLUMN memory_cue TEXT NOT NULL DEFAULT '';
+  ALTER TABLE cards ADD COLUMN image_file TEXT NOT NULL DEFAULT '';
+  CREATE TABLE image_uploads (file TEXT PRIMARY KEY NOT NULL);
+  DELETE FROM meta WHERE key = 'cursor:cards';
+  `,
 ];
 
-export async function migrate(db: SQLiteDatabase): Promise<void> {
+/** Brings the database up to `target`, the newest version unless a test asks for an older one. */
+export async function migrate(db: SQLiteDatabase, target: number = MIGRATIONS.length): Promise<void> {
   await db.execAsync('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = OFF;');
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
   const current = row?.user_version ?? 0;
-  for (let v = current; v < MIGRATIONS.length; v++) {
+  for (let v = current; v < target; v++) {
     await db.withExclusiveTransactionAsync(async (txn) => {
       await txn.execAsync(MIGRATIONS[v]!);
       await txn.execAsync(`PRAGMA user_version = ${v + 1}`);
