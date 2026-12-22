@@ -67,6 +67,9 @@ export interface WordFields {
   imageFile?: string;
 }
 
+/** An edited or new word to upload. The flags say whether its cue or picture was changed on this phone. */
+export interface DirtyCard extends Card { arabicKey: string; cueChanged: boolean; imageChanged: boolean }
+
 export type DeletableTable = 'decks' | 'cards' | 'reviews';
 export interface Tombstone { tableName: DeletableTable; rowId: string }
 /** What's left to practise today: words due for review, and new ones within the daily limit. */
@@ -186,8 +189,8 @@ export class LocalStore {
       card = { id: this.newId(), deckId: deck.id, ...this.cleanFields(word), source: 'app', createdAt: now, updatedAt: now };
       await txn.runAsync(
         `INSERT INTO cards (id, deck_id, arabic, arabic_key, translit, english, example_ar, example_en,
-           accepted_answers, memory_cue, image_file, source, created_at, updated_at, dirty)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+           accepted_answers, memory_cue, image_file, source, created_at, updated_at, dirty, cue_dirty, image_dirty)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, 1)`,
         card.id, card.deckId, card.arabic, key, card.translit, card.english, card.exampleAr, card.exampleEn,
         JSON.stringify(card.acceptedAnswers), card.memoryCue, card.imageFile, card.source, now, now,
       );
@@ -209,10 +212,11 @@ export class LocalStore {
       const before = await txn.getFirstAsync<{ image_file: string }>('SELECT image_file FROM cards WHERE id = ?', id);
       await txn.runAsync(
         `UPDATE cards SET deck_id = ?, arabic = ?, arabic_key = ?, translit = ?, english = ?, example_ar = ?,
-           example_en = ?, accepted_answers = ?, memory_cue = ?, image_file = ?, updated_at = ?, dirty = 1
+           example_en = ?, accepted_answers = ?, cue_dirty = (cue_dirty OR memory_cue != ?),
+           image_dirty = (image_dirty OR image_file != ?), memory_cue = ?, image_file = ?, updated_at = ?, dirty = 1
          WHERE id = ?`,
         deck.id, f.arabic, key, f.translit, f.english, f.exampleAr, f.exampleEn, JSON.stringify(f.acceptedAnswers),
-        f.memoryCue, f.imageFile, now, id,
+        f.memoryCue, f.imageFile, f.memoryCue, f.imageFile, now, id,
       );
       await this.queueUpload(txn, before?.image_file ?? '', f.imageFile);
     });
@@ -250,9 +254,11 @@ export class LocalStore {
     return (await this.db.getAllAsync<DeckRow>('SELECT * FROM decks WHERE dirty = 1')).map(toDeck);
   }
 
-  async dirtyCards(): Promise<(Card & { arabicKey: string })[]> {
-    const rows = await this.db.getAllAsync<CardRow & { arabic_key: string }>('SELECT * FROM cards WHERE dirty = 1');
-    return rows.map((r) => ({ ...toCard(r), arabicKey: r.arabic_key }));
+  async dirtyCards(): Promise<DirtyCard[]> {
+    const rows = await this.db.getAllAsync<CardRow & { arabic_key: string; cue_dirty: number; image_dirty: number }>('SELECT * FROM cards WHERE dirty = 1');
+    return rows.map((r) => ({
+      ...toCard(r), arabicKey: r.arabic_key, cueChanged: r.cue_dirty === 1, imageChanged: r.image_dirty === 1,
+    }));
   }
 
   async dirtyReviews(limit = 500): Promise<Review[]> {
@@ -261,7 +267,8 @@ export class LocalStore {
 
   async markClean(table: 'decks' | 'cards' | 'reviews', ids: string[]): Promise<void> {
     if (ids.length === 0) return;
-    await this.db.runAsync(`UPDATE ${table} SET dirty = 0 WHERE id IN (${placeholders(ids.length)})`, ...ids);
+    const flags = table === 'cards' ? 'dirty = 0, cue_dirty = 0, image_dirty = 0' : 'dirty = 0';
+    await this.db.runAsync(`UPDATE ${table} SET ${flags} WHERE id IN (${placeholders(ids.length)})`, ...ids);
   }
 
   async pendingDeletes(): Promise<Tombstone[]> {
@@ -375,7 +382,7 @@ export class LocalStore {
              arabic_key = excluded.arabic_key, translit = excluded.translit, english = excluded.english,
              example_ar = excluded.example_ar, example_en = excluded.example_en,
              accepted_answers = excluded.accepted_answers, memory_cue = excluded.memory_cue,
-             image_file = excluded.image_file, updated_at = excluded.updated_at, dirty = 0`,
+             image_file = excluded.image_file, updated_at = excluded.updated_at, dirty = 0, cue_dirty = 0, image_dirty = 0`,
           c.id, c.deckId, c.arabic, c.arabicKey, c.translit, c.english, c.exampleAr, c.exampleEn,
           JSON.stringify(c.acceptedAnswers), c.memoryCue, c.imageFile, c.source, c.createdAt, c.updatedAt,
         );

@@ -31,6 +31,12 @@ class FakePhone extends Folder implements PictureFiles {
   delete = async (file: string) => { this.saved.delete(file); };
 }
 class FakeBucket extends Folder implements PictureRemote {
+  /** Pictures the server's cards use, or null when it can't be asked. */
+  cardsUse: string[] | null = [];
+  inUse = async () => {
+    if (!this.cardsUse) throw new Error('offline');
+    return this.cardsUse;
+  };
   upload = async (file: string) => { this.touch(file); this.put(file); };
   signedUrl = async (file: string) => {
     if (!this.saved.has(file)) throw new Error('missing');
@@ -104,6 +110,20 @@ describe('cleaning up', () => {
     await pictures.sync();
     expect(phone.names()).toEqual(['recent.jpg', 'used.jpg']);
     expect(bucket.names()).toEqual(['recent.jpg', 'used.jpg']);
+  });
+
+  it('keeps a picture the server still uses, even if this phone doesn’t know the word', async () => {
+    bucket.cardsUse = ['theirs.png'];
+    bucket.put('theirs.png', hoursAgo(100));
+    await pictures.sync();
+    expect(bucket.names()).toEqual(['theirs.png']);
+  });
+
+  it('deletes nothing when the server can’t say what is in use', async () => {
+    bucket.cardsUse = null;
+    for (const side of [phone, bucket]) side.put('old.jpg', hoursAgo(48));
+    await expect(pictures.sync()).rejects.toThrow('offline');
+    expect([phone.names(), bucket.names()]).toEqual([['old.jpg'], ['old.jpg']]);
   });
 
   it('runs at most once a day', async () => {

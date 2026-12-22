@@ -37,10 +37,11 @@ export function WordForm({ title, initial, deckNames, submitLabel, error, onSubm
   const [memoryCue, setMemoryCue] = useState(initial?.memoryCue ?? '');
   const [imageFile, setImageFile] = useState(initial?.imageFile ?? '');
   const [newPicture, setNewPicture] = useState<string | null>(null);
+  const [addingPicture, setAddingPicture] = useState(false);
   const [deckName, setDeckName] = useState(initial?.deckName ?? deckNames[0] ?? DEFAULT_DECK);
   const [showMore, setShowMore] = useState(Boolean(initial?.exampleAr || initial?.exampleEn || answers));
 
-  const canSave = arabic.trim() !== '' && english.trim() !== '' && deckName.trim() !== '';
+  const canSave = arabic.trim() !== '' && english.trim() !== '' && deckName.trim() !== '' && !addingPicture;
   const submit = () => onSubmit({
     deckName, arabic, english, translit, exampleAr, exampleEn, acceptedAnswers: splitAnswers(answers), memoryCue, imageFile,
   }, newPicture);
@@ -69,7 +70,10 @@ export function WordForm({ title, initial, deckNames, submitLabel, error, onSubm
         value={memoryCue} onChangeText={setMemoryCue} maxLength={MEMORY_CUE_MAX} multiline accessibilityLabel="Memory cue"
         accessibilityHint="A mnemonic, related word or shared root, shown under the answer"
       />
-      <PictureField uri={newPicture ?? pictureUri(imageFile)} onChange={changePicture} />
+      <PictureField
+        uri={newPicture ?? pictureUri(imageFile)} onChange={changePicture}
+        busy={addingPicture} onBusyChange={setAddingPicture}
+      />
 
       {showMore ? (
         <>

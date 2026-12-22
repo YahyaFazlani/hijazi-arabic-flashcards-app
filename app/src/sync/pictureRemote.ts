@@ -41,6 +41,17 @@ export class SupabasePictureRemote implements PictureRemote {
     if (error) throw error;
   }
 
+  async inUse(): Promise<string[]> {
+    const files: string[] = [];
+    for (let from = 0; ; from += PAGE) {
+      const { data, error } = await this.db.from('cards').select('image_file').neq('image_file', '')
+        .order('id').range(from, from + PAGE - 1);
+      if (error) throw error;
+      files.push(...data.map((r) => r.image_file as string));
+      if (data.length < PAGE) return files;
+    }
+  }
+
   private bucket() {
     return this.db.storage.from(IMAGE_BUCKET);
   }

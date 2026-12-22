@@ -8,6 +8,8 @@ const OVERLAP_MS = 60_000;
 const UNIQUE_VIOLATION = '23505';
 
 type Row = Record<string, unknown>;
+/** Rows changed since the last sync, and where the next one should start once they're stored. */
+interface Changes { rows: Row[]; metaKey: string; cursor: string | null }
 
 const rowToDeck = (r: Row): Deck => ({
   id: r.id as string, name: r.name as string, createdAt: r.created_at as string, updatedAt: r.updated_at as string,
@@ -58,8 +60,10 @@ export class SyncEngine {
   }
 
   private async pullDeletions(): Promise<boolean> {
-    const tombstones = (await this.fetchSince('deletions', 'deleted_at', 'row_id')).map(rowToTombstone);
+    const deletions = await this.fetchSince('deletions', 'deleted_at', 'row_id');
+    const tombstones = deletions.rows.map(rowToTombstone);
     await this.store.applyRemoteDeletions(tombstones);
+    await this.saveCursor(deletions);
     return tombstones.length > 0;
   }
 
@@ -95,7 +99,10 @@ export class SyncEngine {
       const { error } = await this.db.from('cards').upsert({
         id: card.id, deck_id: card.deckId, arabic: card.arabic, arabic_key: card.arabicKey, translit: card.translit,
         english: card.english, example_ar: card.exampleAr, example_en: card.exampleEn,
-        accepted_answers: card.acceptedAnswers, memory_cue: card.memoryCue, image_file: card.imageFile, source: card.source, created_at: card.createdAt,
+        accepted_answers: card.acceptedAnswers, source: card.source, created_at: card.createdAt,
+        // Left out when unchanged here: the server may have newer ones this phone hasn't pulled yet.
+        ...(card.cueChanged && { memory_cue: card.memoryCue }),
+        ...(card.imageChanged && { image_file: card.imageFile }),
       }, { onConflict: 'id' });
       if (error?.code === UNIQUE_VIOLATION) {
         // Same word was added elsewhere (e.g. from ChatGPT) before this phone synced.
@@ -124,13 +131,19 @@ export class SyncEngine {
   }
 
   private async pull(): Promise<boolean> {
-    const decks = (await this.fetchSince('decks', 'updated_at')).map(rowToDeck);
-    const cards = (await this.fetchSince('cards', 'updated_at')).map(rowToCard);
-    const reviews = (await this.fetchSince('reviews', 'synced_at')).map(rowToReview);
+    const fetched = [
+      await this.fetchSince('decks', 'updated_at'),
+      await this.fetchSince('cards', 'updated_at'),
+      await this.fetchSince('reviews', 'synced_at'),
+    ] as const;
+    const decks = fetched[0].rows.map(rowToDeck);
+    const cards = fetched[1].rows.map(rowToCard);
+    const reviews = fetched[2].rows.map(rowToReview);
     if (decks.length + cards.length + reviews.length === 0) return false;
 
     await this.store.upsertRemote(decks, cards, reviews);
     await this.store.recomputeStates([...cards.map((c) => c.id), ...reviews.map((r) => r.cardId)]);
+    for (const changes of fetched) await this.saveCursor(changes);
     return true;
   }
 
@@ -138,7 +151,7 @@ export class SyncEngine {
     table: 'decks' | 'cards' | 'reviews' | 'deletions',
     column: 'updated_at' | 'synced_at' | 'deleted_at',
     tiebreak: 'id' | 'row_id' = 'id',
-  ): Promise<Row[]> {
+  ): Promise<Changes> {
     const metaKey = `cursor:${table}`;
     const cursor = await this.store.getMeta(metaKey);
     const since = cursor ? new Date(new Date(cursor).getTime() - OVERLAP_MS).toISOString() : '1970-01-01T00:00:00Z';
@@ -150,8 +163,11 @@ export class SyncEngine {
       rows.push(...(data as Row[]));
       if (data.length < PAGE) break;
     }
-    const last = rows.at(-1);
-    if (last) await this.store.setMeta(metaKey, last[column] as string);
-    return rows;
+    return { rows, metaKey, cursor: (rows.at(-1)?.[column] as string | undefined) ?? null };
+  }
+
+  /** Call only once the rows are stored. Moving on earlier would skip them for good if the sync is cut off. */
+  private async saveCursor({ metaKey, cursor }: Changes): Promise<void> {
+    if (cursor) await this.store.setMeta(metaKey, cursor);
   }
 }

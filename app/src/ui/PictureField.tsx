@@ -8,20 +8,25 @@ interface PictureFieldProps {
   /** The picture to show, or null when the word has none. */
   uri: string | null;
   onChange: (uri: string | null) => void;
+  /** True from opening the photo library until the photo is ready, so the word isn't saved without it. */
+  busy: boolean;
+  onBusyChange: (busy: boolean) => void;
 }
 
 /** Adds, changes or removes a word's picture. Nothing is stored until the word is saved. */
-export function PictureField({ uri, onChange }: PictureFieldProps) {
+export function PictureField({ uri, onChange, busy, onBusyChange }: PictureFieldProps) {
   const [failed, setFailed] = useState(false);
 
   const pick = async () => {
     setFailed(false);
+    onBusyChange(true);
     try {
       const picked = await pickPicture();
       if (picked) onChange(picked);
     } catch {
       setFailed(true);
     }
+    onBusyChange(false);
   };
 
   return (
@@ -30,8 +35,8 @@ export function PictureField({ uri, onChange }: PictureFieldProps) {
         <View style={s.preview}>
           <Picture key={uri} uri={uri} maxWidth={120} maxHeight={90} />
           <View style={s.actions}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Change picture" onPress={pick} hitSlop={8}>
-              <Text style={s.action}>Change</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="Change picture" onPress={pick} disabled={busy} hitSlop={8}>
+              <Text style={s.action}>{busy ? 'Adding…' : 'Change'}</Text>
             </Pressable>
             <Pressable accessibilityRole="button" accessibilityLabel="Remove picture" onPress={() => onChange(null)} hitSlop={8}>
               <Text style={[s.action, { color: colors.errorText }]}>Remove</Text>
@@ -39,8 +44,8 @@ export function PictureField({ uri, onChange }: PictureFieldProps) {
           </View>
         </View>
       ) : (
-        <Pressable accessibilityRole="button" onPress={pick} hitSlop={8}>
-          <Text style={s.action}>+ Add picture</Text>
+        <Pressable accessibilityRole="button" onPress={pick} disabled={busy} hitSlop={8}>
+          <Text style={s.action}>{busy ? 'Adding picture…' : '+ Add picture'}</Text>
         </Pressable>
       )}
       {failed ? <Text style={s.error}>Couldn’t use that photo. Try another one.</Text> : null}

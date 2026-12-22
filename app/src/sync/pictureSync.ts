@@ -21,14 +21,15 @@ export interface PictureRemote {
   signedUrl(file: string): Promise<string>;
   list(): Promise<StoredPicture[]>;
   delete(files: string[]): Promise<void>;
+  /** Every picture the server's cards use. Rejects if the server can't be asked. */
+  inUse(): Promise<string[]>;
 }
 
 export type PictureStore = Pick<LocalStore, 'pendingUploads' | 'clearUpload' | 'imageFilesInUse' | 'getMeta' | 'setMeta'>;
 
 /**
  * Moves picture files between the phone and storage. Cards sync first and only carry a file name, so a
- * slow or failing picture never holds up words or reviews. Run it after a word sync that succeeded:
- * cleanup trusts this phone's cards to say which pictures are still in use.
+ * slow or failing picture never holds up words or reviews. Run it after a word sync that succeeded.
  */
 export class PictureSync {
   private running: Promise<boolean> | null = null;
@@ -69,7 +70,8 @@ export class PictureSync {
 
   /**
    * Once a day, deletes files no card uses: replaced pictures, deleted words, half-finished saves. A file
-   * younger than a day stays, because its card may still be on the way.
+   * younger than a day stays, because its card may still be on the way. Deleting can't be undone, so the
+   * server's cards count as well as this phone's, which can be behind.
    */
   private async cleanUp(): Promise<void> {
     const now = this.now().getTime();
@@ -78,7 +80,7 @@ export class PictureSync {
 
     // Listed before asking which are in use, so a picture saved in between is never mistaken for an unused one.
     const [remote, local] = [await this.remote.list(), await this.files.list()];
-    const inUse = new Set(await this.store.imageFilesInUse());
+    const inUse = new Set([...await this.remote.inUse(), ...await this.store.imageFilesInUse()]);
     const unused = (pictures: StoredPicture[]): string[] =>
       pictures.filter((p) => !inUse.has(p.file) && now - p.savedAt.getTime() > DAY_MS).map((p) => p.file);
 

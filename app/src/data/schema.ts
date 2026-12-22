@@ -83,10 +83,14 @@ const MIGRATIONS: string[] = [
   INSERT OR REPLACE INTO meta (key, value) VALUES ('states_stale', '1');
   `,
   // Memory cues and pictures. Pictures added on the phone wait in image_uploads until sync sends the file.
+  // cue_dirty and image_dirty mark extras changed on this phone. Only those are uploaded with an edited word, so
+  // editing a word whose extras this phone hasn't seen yet can't erase them.
   // Every card is pulled again: extras ChatGPT set before this version sit behind the saved cursor.
   `
   ALTER TABLE cards ADD COLUMN memory_cue TEXT NOT NULL DEFAULT '';
   ALTER TABLE cards ADD COLUMN image_file TEXT NOT NULL DEFAULT '';
+  ALTER TABLE cards ADD COLUMN cue_dirty INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE cards ADD COLUMN image_dirty INTEGER NOT NULL DEFAULT 0;
   CREATE TABLE image_uploads (file TEXT PRIMARY KEY NOT NULL);
   DELETE FROM meta WHERE key = 'cursor:cards';
   `,
