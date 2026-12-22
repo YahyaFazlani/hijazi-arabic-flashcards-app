@@ -5,6 +5,7 @@ import { Keyboard, KeyboardAvoidingView, Pressable, StyleSheet, Text, View } fro
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { interpolate, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
+import { pictureUri } from '../data/pictureFiles';
 import { useKilma, usePractice } from '../KilmaProvider';
 import { AnswerBar } from '../ui/AnswerBar';
 import { BackLink, Icon, OutlineButton, PrimaryButton, Screen, TopBar } from '../ui/components';
@@ -135,6 +136,7 @@ export default function Practice() {
                 key={cardKey}
                 card={card}
                 direction={item?.direction}
+                pictureUri={pictureUri(card.imageFile)}
                 flipped={flipped}
                 onFlip={result ? undefined : () => setFlippedKey(flipped ? null : cardKey)}
                 dragX={x}

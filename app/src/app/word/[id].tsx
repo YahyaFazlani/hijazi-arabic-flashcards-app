@@ -3,6 +3,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { DuplicateWordError, type WordFields } from '../../data/localStore';
+import { keepPicture } from '../../data/pictureFiles';
 import { useKilma } from '../../KilmaProvider';
 import { describeDue } from '../../ui/format';
 import { colors, fonts } from '../../ui/theme';
@@ -35,9 +36,9 @@ export default function WordPage() {
 
   const changed = () => { dataChanged(); requestSync(); router.back(); };
 
-  const save = async (word: WordFields) => {
+  const save = async (word: WordFields, newPicture: string | null) => {
     try {
-      await store.updateWord(id, word);
+      await store.updateWord(id, newPicture ? { ...word, imageFile: await keepPicture(newPicture) } : word);
       changed();
     } catch (e) {
       setError(e instanceof DuplicateWordError ? e.message : 'Couldn’t save your changes.');

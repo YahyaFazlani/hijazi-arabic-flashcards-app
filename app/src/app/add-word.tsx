@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet } from 'react-native';
 import { DuplicateWordError, type WordFields } from '../data/localStore';
+import { keepPicture } from '../data/pictureFiles';
 import { useKilma } from '../KilmaProvider';
 import { WordForm } from '../ui/WordForm';
 
@@ -12,9 +13,9 @@ export default function AddWord() {
 
   useEffect(() => { store.decks().then((list) => setDeckNames(list.map((d) => d.name))); }, [store]);
 
-  const save = async (word: WordFields) => {
+  const save = async (word: WordFields, newPicture: string | null) => {
     try {
-      await store.addWord(word);
+      await store.addWord(newPicture ? { ...word, imageFile: await keepPicture(newPicture) } : word);
       dataChanged();
       requestSync();
       router.back();

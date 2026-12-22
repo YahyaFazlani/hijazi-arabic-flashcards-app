@@ -31,3 +31,6 @@ export function flashcardArabicSize(arabic: string): number {
   if (letters <= 20) return 28;
   return 26;
 }
+
+/** Room for the picture above a flashcard's prompt. None on a small card (keyboard open), where the prompt needs it all. */
+export const flashcardPictureHeight = (cardHeight: number): number => (cardHeight < 300 ? 0 : cardHeight * 0.4);

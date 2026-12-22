@@ -5,7 +5,8 @@ import Animated, {
   Easing, Extrapolation, interpolate, useAnimatedStyle, useSharedValue, withSpring, withTiming, type SharedValue,
 } from 'react-native-reanimated';
 import { Arabic } from './components';
-import { flashcardArabicSize } from './format';
+import { flashcardArabicSize, flashcardPictureHeight } from './format';
+import { Picture } from './Picture';
 import { colors, fonts } from './theme';
 
 /** A paper flashcard is taller than wide; 5:7 reads as a card on any phone. */
@@ -18,6 +19,8 @@ interface FlashcardProps {
   card: Card;
   /** Arabic on the front (ar_en) or English on the front (en_ar). */
   direction?: Direction;
+  /** The word's picture on this phone, shown with the question. */
+  pictureUri?: string | null;
   flipped: boolean;
   onFlip?: () => void;
   /** Horizontal drag of the card, for the swipe stamps. */
@@ -28,11 +31,12 @@ interface FlashcardProps {
 
 /**
  * A two-sided card that flips in 3D. The prompt is on the front (Arabic, or English when asking the
- * other way); the back shows the whole word: Arabic, transliteration, meaning and example.
+ * other way); with the picture if there is one;
+ * the back shows the whole word: Arabic, transliteration, meaning, example and memory cue.
  * It sizes itself to the largest 5:7 card that fits the space it's given.
  * Key it by card id, so the next card never shows its back while it resets.
  */
-export function Flashcard({ card, direction = 'ar_en', flipped, onFlip, dragX, compactBack = false }: FlashcardProps) {
+export function Flashcard({ card, direction = 'ar_en', pictureUri, flipped, onFlip, dragX, compactBack = false }: FlashcardProps) {
   const [box, setBox] = useState<{ width: number; height: number } | null>(null);
   const flip = useSharedValue(flipped ? 1 : 0);
   const enter = useSharedValue(0);
@@ -70,6 +74,8 @@ export function Flashcard({ card, direction = 'ar_en', flipped, onFlip, dragX, c
   const englishFirst = direction === 'en_ar';
   const prompt = englishFirst ? card.english : card.arabic;
   const answer = englishFirst ? card.arabic : card.english;
+  const pictureHeight = box && pictureUri ? flashcardPictureHeight(box.height) : 0;
+  const cue = compactBack ? '' : card.memoryCue;
 
   return (
     <View style={s.area} onLayout={onLayout}>
@@ -77,12 +83,17 @@ export function Flashcard({ card, direction = 'ar_en', flipped, onFlip, dragX, c
         <Animated.View style={[box, cardStyle]}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={flipped ? `${answer}. Tap to flip back` : `${prompt}. Tap to flip`}
+            accessibilityLabel={flipped
+              ? `${answer}.${cue ? ` Memory cue: ${cue}.` : ''} Tap to flip back`
+              : `${prompt}.${pictureHeight > 0 ? ' Picture.' : ''} Tap to flip`}
             onPress={onFlip}
             disabled={!onFlip}
             style={StyleSheet.absoluteFill}
           >
             <Animated.View style={[s.face, frontStyle]}>
+              {pictureUri && pictureHeight > 0 ? (
+                <Picture uri={pictureUri} maxWidth={box.width - 2 * FACE_PADDING} maxHeight={pictureHeight} />
+              ) : null}
               {englishFirst ? (
                 <>
                   <Text style={s.prompt}>{card.english}</Text>
@@ -107,6 +118,11 @@ export function Flashcard({ card, direction = 'ar_en', flipped, onFlip, dragX, c
                 <Arabic size={19} color={colors.textArabicSoft} style={[s.center, { marginTop: 14 }]}>{card.exampleAr}</Arabic>
               ) : null}
               {!compactBack && card.exampleEn ? <Text style={s.exampleEn}>{card.exampleEn}</Text> : null}
+              {cue ? (
+                <View style={s.cueArea}>
+                  <Text style={s.cue} numberOfLines={4}>{cue}</Text>
+                </View>
+              ) : null}
             </Animated.View>
           </Pressable>
 
@@ -127,6 +143,7 @@ export function Flashcard({ card, direction = 'ar_en', flipped, onFlip, dragX, c
 }
 
 const RADIUS = 22;
+const FACE_PADDING = 24;
 
 const s = StyleSheet.create({
   area: { flex: 1, alignItems: 'center', justifyContent: 'center' },
@@ -140,7 +157,7 @@ const s = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 10,
-    paddingHorizontal: 24,
+    paddingHorizontal: FACE_PADDING,
     paddingVertical: 32,
     shadowColor: '#000',
     shadowOpacity: 0.45,
@@ -157,6 +174,8 @@ const s = StyleSheet.create({
   prompt: { color: colors.text, fontFamily: fonts.semibold, fontSize: 32, lineHeight: 40, textAlign: 'center' },
   ask: { color: colors.textFaint, fontFamily: fonts.regular, fontSize: 15 },
   exampleEn: { color: colors.textMuted, fontFamily: fonts.regular, fontSize: 14, textAlign: 'center' },
+  cueArea: { alignSelf: 'stretch', marginTop: 8, paddingTop: 14, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.borderStrong },
+  cue: { color: colors.textFaint, fontFamily: fonts.regular, fontSize: 13, lineHeight: 19, textAlign: 'center' },
   stampFrame: { ...StyleSheet.absoluteFill, borderRadius: RADIUS, borderWidth: 3 },
   stamp: {
     position: 'absolute', top: 22, fontFamily: fonts.semibold, fontSize: 20, letterSpacing: 0.5,

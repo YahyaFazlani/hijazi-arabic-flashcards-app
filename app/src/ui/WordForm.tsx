@@ -1,7 +1,10 @@
+import { MEMORY_CUE_MAX } from '@kilma/core';
 import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { WordFields } from '../data/localStore';
+import { pictureUri } from '../data/pictureFiles';
 import { PrimaryButton } from './components';
+import { PictureField } from './PictureField';
 import { colors, fonts, radii } from './theme';
 
 export const DEFAULT_DECK = 'My words';
@@ -12,7 +15,8 @@ interface WordFormProps {
   deckNames: string[];
   submitLabel: string;
   error?: string | null;
-  onSubmit: (word: WordFields) => void;
+  /** `newPicture` is a just-picked photo to keep; otherwise `word.imageFile` says which picture stays, if any. */
+  onSubmit: (word: WordFields, newPicture: string | null) => void;
   /** Extra content under the Save button, e.g. progress and Delete on the edit sheet. */
   children?: ReactNode;
 }
@@ -30,13 +34,20 @@ export function WordForm({ title, initial, deckNames, submitLabel, error, onSubm
   const [answers, setAnswers] = useState(
     (initial?.acceptedAnswers ?? []).filter((a) => a !== initial?.english).join(', '),
   );
+  const [memoryCue, setMemoryCue] = useState(initial?.memoryCue ?? '');
+  const [imageFile, setImageFile] = useState(initial?.imageFile ?? '');
+  const [newPicture, setNewPicture] = useState<string | null>(null);
   const [deckName, setDeckName] = useState(initial?.deckName ?? deckNames[0] ?? DEFAULT_DECK);
   const [showMore, setShowMore] = useState(Boolean(initial?.exampleAr || initial?.exampleEn || answers));
 
   const canSave = arabic.trim() !== '' && english.trim() !== '' && deckName.trim() !== '';
   const submit = () => onSubmit({
-    deckName, arabic, english, translit, exampleAr, exampleEn, acceptedAnswers: splitAnswers(answers),
-  });
+    deckName, arabic, english, translit, exampleAr, exampleEn, acceptedAnswers: splitAnswers(answers), memoryCue, imageFile,
+  }, newPicture);
+  const changePicture = (uri: string | null) => {
+    setNewPicture(uri);
+    setImageFile('');
+  };
 
   return (
     <View style={s.form}>
@@ -53,6 +64,12 @@ export function WordForm({ title, initial, deckNames, submitLabel, error, onSubm
         style={s.input} placeholder="Transliteration (optional)" placeholderTextColor={colors.textFaint}
         value={translit} onChangeText={setTranslit} autoCapitalize="none" accessibilityLabel="Transliteration"
       />
+      <TextInput
+        style={[s.input, s.multiline]} placeholder="Memory cue (optional)" placeholderTextColor={colors.textFaint}
+        value={memoryCue} onChangeText={setMemoryCue} maxLength={MEMORY_CUE_MAX} multiline accessibilityLabel="Memory cue"
+        accessibilityHint="A mnemonic, related word or shared root, shown under the answer"
+      />
+      <PictureField uri={newPicture ?? pictureUri(imageFile)} onChange={changePicture} />
 
       {showMore ? (
         <>
@@ -129,6 +146,7 @@ const s = StyleSheet.create({
     color: colors.text, fontFamily: fonts.regular, fontSize: 17, paddingHorizontal: 16,
   },
   arabic: { fontFamily: fonts.arabic, fontSize: 22, height: 64 },
+  multiline: { height: undefined, minHeight: 56, paddingTop: 17, paddingBottom: 15 },
   arabicSmall: { fontFamily: fonts.arabicMedium, fontSize: 18 },
   more: { color: colors.accent, fontFamily: fonts.medium, fontSize: 15, paddingVertical: 4 },
   label: { color: colors.textFaint, fontFamily: fonts.medium, fontSize: 13, marginTop: 4 },

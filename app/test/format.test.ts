@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { flashcardArabicSize } from '../src/ui/format';
+import { flashcardArabicSize, flashcardPictureHeight } from '../src/ui/format';
 
 describe('flashcardArabicSize', () => {
   it('keeps single words large', () => {
@@ -13,5 +13,16 @@ describe('flashcardArabicSize', () => {
 
   it('ignores vowel marks', () => {
     expect(flashcardArabicSize('مُسْتَشْفَى')).toBe(flashcardArabicSize('مستشفى'));
+  });
+});
+
+describe('flashcardPictureHeight', () => {
+  it('gives the picture 40% of a full-size card', () => {
+    expect(flashcardPictureHeight(500)).toBe(200);
+    expect(flashcardPictureHeight(300)).toBe(120);
+  });
+
+  it('leaves the picture out of a small card, so the prompt stays readable', () => {
+    expect(flashcardPictureHeight(299)).toBe(0);
   });
 });
