@@ -21,6 +21,10 @@ export interface Card {
   exampleAr: string;
   exampleEn: string;
   acceptedAnswers: string[];
+  /** A mnemonic, related word, shared root or association, shown under the answer. Empty means none. */
+  memoryCue: string;
+  /** Name of the word's picture file, shown with the question. Empty means none. A file never changes: a new picture is a new name. */
+  imageFile: string;
   source: Source;
   createdAt: string;
   updatedAt: string;

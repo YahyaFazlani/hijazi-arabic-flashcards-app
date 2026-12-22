@@ -5,4 +5,5 @@ export {
   type Extra, type TodayPlan,
 } from './queue.ts';
 export { daysUntil, studyDay, type StudyDay } from './studyDay.ts';
+export { IMAGE_BUCKET, MAX_IMAGE_BYTES, MEMORY_CUE_MAX } from './limits.ts';
 export { acceptedAnswersFor, arabicKey, checkAnswer, checkArabicAnswer, normalize } from './answer.ts';

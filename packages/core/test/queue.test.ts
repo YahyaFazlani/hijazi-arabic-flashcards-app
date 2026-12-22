@@ -8,7 +8,7 @@ const at = (day: number, hour = 12): string => new Date(2026, 1, day, hour).toIS
 const now = new Date(at(10));
 const card = (id: string, createdAt = at(1)): Card => ({
   id, deckId: 'd1', arabic: id, translit: '', english: '', exampleAr: '', exampleEn: '',
-  acceptedAnswers: [], source: 'app', createdAt, updatedAt: createdAt,
+  acceptedAnswers: [], memoryCue: '', imageFile: '', source: 'app', createdAt, updatedAt: createdAt,
 });
 const cards = (prefix: string, n: number, createdAt?: string): Card[] =>
   Array.from({ length: n }, (_, i) => card(`${prefix}${i}`, createdAt));

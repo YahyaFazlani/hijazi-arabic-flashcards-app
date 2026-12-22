@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { PracticeSession, type PracticeStore } from '../src/practice/practiceSession';
 
 const card = (id: string, deckId = 'd1'): Card => ({
-  id, deckId, arabic: id, translit: '', english: id, exampleAr: '', exampleEn: '', acceptedAnswers: [], source: 'app',
+  id, deckId, arabic: id, translit: '', english: id, exampleAr: '', exampleEn: '', acceptedAnswers: [],
+  memoryCue: '', imageFile: '', source: 'app',
   createdAt: new Date(2026, 0, 1, 12).toISOString(), updatedAt: new Date(2026, 0, 1, 12).toISOString(),
 });
 const deck = (n: number): Card[] => Array.from({ length: n }, (_, i) => card(`w${i}`));
